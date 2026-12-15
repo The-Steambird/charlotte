@@ -22,8 +22,9 @@ Charlotte is a Genshin Impact utility that losslessly decrypts `.usm` cutscene f
 `.mkv` videos, covering all known cutscenes from versions 1.0 through 7.2. Each video contains all 4
 language audio tracks, subtitles in 15 languages styled to match nearly perfectly with official
 style. Charlotte also allows packet capturing to get video keys from the game natively. There's
-also an optional [VapourSynth](https://www.vapoursynth.com/about/) filter pass to clean up banding and macroblocking introduced by
-Hoyo's incompetent encoding. If you're a fan of high quality picture, rejoice.
+also an optional [VapourSynth](https://www.vapoursynth.com/about/) filter pass to clean up banding
+and macroblocking introduced by Hoyo's incompetent encoding. If you're a fan of high quality
+picture, rejoice.
 
 <p align="center">
    <img width="49%" alt="main UI" src="docs/imgs/main-ui.png" />
@@ -32,7 +33,8 @@ Hoyo's incompetent encoding. If you're a fan of high quality picture, rejoice.
 
 ## Comparisons
 
-Check out comparison links below for Charlotte's subtitle styling versus in-game, and how VapourSynth filtering improves picture quality:
+Check out comparison links below for Charlotte's subtitle styling versus in-game, and how
+VapourSynth filtering improves picture quality:
 
 | Comparison                       | Cutscene                                                                                                                                                                               |
 |----------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -198,20 +200,20 @@ For flag options, refer to the [Options](#options) section.
 
 ### Custom FFmpeg Build
 
-The bundled `ffmpeg.exe` is a lightweight custom build. To rebuild it:
+The bundled `ffmpeg.exe` is a lightweight custom build. Setting this up takes time (a few hours),
+especially on the very first run. If you wish to avoid that, you can get my prebuilt
+from [here](https://github.com/The-Steambird/charlotte/releases/tag/tools).
+
+If you're paranoid about running random executables by strangers (me), use the full official build
+from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/#release-builds), which is much bigger.
+
+To build your own `ffmpeg.exe`:
 
 1. Set up [media-autobuild_suite](https://github.com/m-ab-s/media-autobuild_suite).
 2. Copy `ffmpeg_options.txt` from the repo root to `<suite>/build/ffmpeg_options.txt`.
 3. To force a rebuild after changing options, delete `<suite>/local64/bin-video/ffmpeg.exe` before
    running `media-autobuild_suite.bat`.
 4. Copy the resulting `<suite>/local64/bin-video/ffmpeg.exe` to the repo root.
-
-Setting this up takes time (a few hours), especially on the very first run. If you wish to avoid
-that, you can get my prebuilt
-from [here](https://github.com/The-Steambird/charlotte/releases/tag/tools).
-
-If you're paranoid about running random executables by strangers (me), use the full official build
-from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/#release-builds), which is much bigger.
 
 ### Build Command
 
