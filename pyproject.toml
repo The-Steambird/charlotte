@@ -7,30 +7,30 @@ requires-python = ">=3.15"
 readme = "README.md"
 maintainers = [{ name = "Mint" }]
 dependencies = [
-    "numpy>=2.5.4",
+    "numpy>=2.5.5",
     "orjson>=3.13.0",
-    "pycryptodome>=4.3.0",
-    "typer>=0.27.3",
+    "pycryptodome>=4.8.0",
+    "typer>=0.29.3",
     "uharfbuzz>=0.57.0",
     "urllib3>=2.8.0",
     "vapoursynth>=82",
     "vapoursynth-akarin>=1.5.0",
     "vapoursynth-bestsource>=23",
-    "vapoursynth-deblock>=9.0",
-    "vapoursynth-edgemasks>=4.1",
+    "vapoursynth-deblock>=10.0",
+    "vapoursynth-edgemasks>=5.0",
     "vapoursynth-resize2>=0.5.1",
     "vapoursynth-vszip>=24.0.0",
-    "vapoursynth-zsmooth>=0.20.0",
-    "vs-placebo>=2.0.4",
-    "vsjetpack>=2.2.6",
+    "vapoursynth-zsmooth>=0.20.1",
+    "vs-placebo>=2.0.5",
+    "vsjetpack>=3.0.0",
 ]
 
 [dependency-groups]
 dev = [
     "deptry>=0.25.1",
     "pytest>=9.2.0",
-    "ruff>=0.17.3",
-    "vsview>=0.14.0",
+    "ruff>=0.17.7",
+    "vsview>=0.16.2",
 ]
 build = [
     "pyinstaller>=6.22.3",
