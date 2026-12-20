@@ -28,7 +28,7 @@ from utils.ffmpeg import ffmpeg_path
     "preset, slow", [("ultrafast", False), ("medium", False), ("slow", True), ("placebo", True)]
 )
 def test_effort_knobs_ride_only_with_the_slow_presets(preset, slow):
-    effort = {"bframes=8", "rd=4", "ref=6"}
+    effort = {"bframes=8", "rd=4", "b-intra=1"}
     params = set(flag_value(encode_args(DEFAULT_CRF, preset), "-x265-params").split(":"))
     assert "psy-rd=2.0" in params
     assert params & effort == (effort if slow else set())

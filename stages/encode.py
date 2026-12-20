@@ -18,7 +18,7 @@ from utils.strings import translate
 
 
 DEFAULT_CRF = 13.0
-DEFAULT_PRESET = "slower"
+DEFAULT_PRESET = "slow"
 X265_COLOUR_TAGS = "colorprim=bt709:transfer=bt709:colormatrix=smpte170m"
 
 
@@ -64,7 +64,20 @@ def encode_args(
             "no-sao=1",
         ]
         if preset in ("slow", "slower", "veryslow", "placebo"):
-            tuning += ["ref=6", "bframes=8", "lookahead-slices=0", "rd=4", "max-merge=5", "tskip=1"]
+            tuning += [
+                "ctu=32",
+                "ref=5",
+                "bframes=8",
+                "lookahead-slices=0",
+                "rd=4",
+                "max-merge=5",
+                "rskip=0",
+                "b-intra=1",
+                "subme=4",
+                "no-limit-modes=1",
+                "tu-intra-depth=2",
+                "tu-inter-depth=2",
+            ]
         x265_params = ":".join(tuning)
 
     params = f"{x265_params}:{X265_COLOUR_TAGS}" if x265_params else X265_COLOUR_TAGS

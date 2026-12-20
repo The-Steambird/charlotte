@@ -150,7 +150,7 @@ terminal on the front so that Windows' Process Scheduling Priority will prioriti
 | Option   | `--vapoursynth`          | `-vs`     | Apply the VapourSynth filter preset in `vs/default.py`.                                                                        |
 | Option   | `--hard-sub`             | `-hs`     | Burn the default subtitle language into the video with x265 and skip softsub muxing.                                           |
 | Option   | `--crf [VALUE]`          | `-crf`    | x265 CRF value for re-encoded output, i.e. `-vs` or `-hs` (default: `13`).                                                     |
-| Option   | `--preset [PRESET]`      | `-preset` | x265 preset for re-encoded output, i.e. `-vs` or `-hs` (default: `slower`).                                                    |
+| Option   | `--preset [PRESET]`      | `-preset` | x265 preset for re-encoded output, i.e. `-vs` or `-hs` (default: `slow`).                                                      |
 | Option   | `--x265-params [PARAMS]` | `-x265`   | Custom x265 params (colon-separated). Overrides the built-in defaults below.                                                   |
 | Option   | `--probe`                | `-p`      | Only report what is available for each file (decryption key, local subtitles).                                                 |
 | Option   | `--crack`                | `-c`      | Recover key from USM file and report it, without demuxing or converting.                                                       |
@@ -168,11 +168,11 @@ When `-vs` or `-hs` is used, the following x265 params are applied automatically
 keyint=300:min-keyint=30:no-open-gop=1:aq-mode=3:aq-strength=1.0:qcomp=0.6:cbqpoffs=-2:crqpoffs=-2:no-cutree=1:psy-rd=2.0:psy-rdoq=1.7:no-strong-intra-smoothing=1:deblock=-2,-2:no-sao=1
 ```
 
-With `--preset slow`, `slower` (default), `veryslow` or `placebo`, these will be applied
+With `--preset slow` (default), `slower`, `veryslow` or `placebo`, these will be applied
 additionally:
 
 ```
-ref=6:bframes=8:lookahead-slices=0:rd=4:max-merge=5:tskip=1
+ctu=32:ref=5:bframes=8:lookahead-slices=0:rd=4:max-merge=5:rskip=0:b-intra=1:subme=4:no-limit-modes=1:tu-intra-depth=2:tu-inter-depth=2
 ```
 
 These options are highly optimized for video quality, I do not recommend changing them unless you
