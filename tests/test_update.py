@@ -1,5 +1,6 @@
 import dataclasses
 import hashlib
+import importlib.metadata
 import sys
 import zipfile
 
@@ -154,8 +155,44 @@ def test_install_bundle_replaces_every_file_and_keeps_the_old_ones(tmp_path):
     assert (tmp_path / "charlotte-gui.exe.old").read_bytes() == b"old gui"
 
 
+def test_install_bundle_sets_aside_what_the_new_release_dropped_from_bin(tmp_path):
+    plugins = tmp_path / "bin" / "plugins"
+    plugins.mkdir(parents=True)
+    (plugins / "kept.dll").write_bytes(b"old")
+    (plugins / "dropped.dll").write_bytes(b"old")
+    (tmp_path / "keys.json").write_bytes(b"the user's")
+
+    install_bundle(
+        bundle(tmp_path / "b.zip", **{"charlotte/bin/plugins/kept.dll": b"new"}), tmp_path
+    )
+
+    assert {path.name: path.read_bytes() for path in plugins.iterdir()} == {
+        "kept.dll": b"new",
+        "kept.dll.old": b"old",
+        "dropped.dll.old": b"old",
+    }
+    assert (tmp_path / "keys.json").read_bytes() == b"the user's"
+
+
+def test_install_bundle_replaces_a_library_zip_that_a_metadata_lookup_left_open(tmp_path):
+    library = tmp_path / "bin" / "base_library.zip"
+    library.parent.mkdir()
+    bundle(library, **{"os.pyc": b""})
+    list(importlib.metadata.distributions(path=[str(library)]))
+    with pytest.raises(PermissionError):
+        library.rename(tmp_path / "moved.zip")
+
+    install_bundle(
+        bundle(tmp_path / "b.zip", **{"charlotte/bin/base_library.zip": b"new"}), tmp_path
+    )
+
+    assert library.read_bytes() == b"new"
+
+
 def test_install_bundle_rolls_back_when_a_write_fails(tmp_path):
     (tmp_path / "charlotte-cli.exe").write_bytes(b"old cli")
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "dropped.dll").write_bytes(b"old")
     (tmp_path / "blocked").write_bytes(b"")  # a file where the last member needs a folder
     members = {
         "charlotte/charlotte-cli.exe": b"new cli",
@@ -169,6 +206,41 @@ def test_install_bundle_rolls_back_when_a_write_fails(tmp_path):
     assert (tmp_path / "charlotte-cli.exe").read_bytes() == b"old cli"
     assert not (tmp_path / "charlotte-cli.exe.old").exists()
     assert not (tmp_path / "new.dll").exists()
+    assert [path.name for path in (tmp_path / "bin").iterdir()] == ["dropped.dll"]
+
+
+def interrupted_install(monkeypatch, tmp_path, error: type[BaseException]) -> Path:
+    """Stops an update with `error` at the file after pyproject.toml."""
+    folder = tmp_path / "app"
+    (folder / "bin").mkdir(parents=True)
+    names = ["charlotte-cli.exe", "bin/pyproject.toml", "bin/python.dll"]
+    for name in names:
+        (folder / name).write_bytes(b"old")
+    zip_path = bundle(tmp_path / "b.zip", **{f"charlotte/{name}": b"new" for name in names})
+
+    def read(archive, name):
+        if name == "charlotte/bin/python.dll":
+            raise error
+        return b"new"
+
+    monkeypatch.setattr(zipfile.ZipFile, "read", read)
+    with pytest.raises(error):
+        install_bundle(zip_path, folder)
+    return folder
+
+
+def test_install_bundle_rolls_back_on_ctrl_c(monkeypatch, tmp_path):
+    folder = interrupted_install(monkeypatch, tmp_path, KeyboardInterrupt)
+    left = [path for path in folder.rglob("*") if path.is_file()]
+    assert len(left) == 3
+    assert {path.read_bytes() for path in left} == {b"old"}
+
+
+def test_a_killed_install_still_reports_the_old_version(monkeypatch, tmp_path):
+    # SystemExit stands in for a kill because nothing rolls back on it.
+    folder = interrupted_install(monkeypatch, tmp_path, SystemExit)
+    assert (folder / "charlotte-cli.exe").read_bytes() == b"new"
+    assert (folder / "bin" / "pyproject.toml").read_bytes() == b"old"
 
 
 @pytest.mark.parametrize(
@@ -235,14 +307,19 @@ def test_apply_update_refuses_a_release_without_a_checksum(reporter, monkeypatch
         apply_update(dataclasses.replace(info, sha256=None), reporter)
 
 
-def test_clear_stale_files_removes_every_old_file(monkeypatch, tmp_path):
-    for name in ("charlotte-cli.exe", "charlotte-cli.exe.old", "charlotte-gui.exe.old"):
-        (tmp_path / name).write_bytes(b"")
+def test_clear_stale_files_removes_every_old_file_but_the_users_own(monkeypatch, tmp_path):
+    kept = ["bin/plugins/a.dll", "charlotte-cli.exe", "output/notes.old"]
+    stale = ["bin/plugins/a.dll.old", "charlotte-cli.exe.old", "charlotte-gui.exe.old"]
+    for name in kept + stale:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(utils.update, "running_exe", lambda: tmp_path / "charlotte-cli.exe")
 
     clear_stale_files()
-    assert [path.name for path in tmp_path.iterdir()] == ["charlotte-cli.exe"]
+    left = [path for path in tmp_path.rglob("*") if path.is_file()]
+    assert sorted(path.relative_to(tmp_path).as_posix() for path in left) == kept
 
 
 # --- run_update ---

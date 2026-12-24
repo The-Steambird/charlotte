@@ -1,4 +1,6 @@
+import gc
 import hashlib
+import importlib
 import sys
 import zipfile
 
@@ -121,7 +123,8 @@ def running_exe() -> Path:
 def clear_stale_files() -> None:
     if not getattr(sys, "frozen", False):
         return
-    for stale in running_exe().parent.glob("*.old"):
+    folder = running_exe().parent
+    for stale in [*folder.glob("*.old"), *(folder / "bin").rglob("*.old")]:
         try:
             stale.unlink()
         except OSError as e:
@@ -177,6 +180,21 @@ def bundle_targets(archive: zipfile.ZipFile, folder: Path) -> list[tuple[str, Pa
     return targets
 
 
+def dropped_files(folder: Path, targets: list[tuple[str, Path]]) -> set[Path]:
+    """The files in bin/ that the new release no longer has."""
+    bin_folder = folder.resolve() / "bin"
+    current = {path for path in bin_folder.rglob("*") if path.is_file() and path.suffix != ".old"}
+    new = {target for _, target in targets}
+    return current - new
+
+
+def set_aside(path: Path, installed: list[tuple[Path, Path | None]]) -> None:
+    # A running exe or loaded DLL can be renamed but not overwritten.
+    stale = path.with_name(path.name + ".old")
+    path.replace(stale)
+    installed.append((path, stale))
+
+
 def roll_back(installed: list[tuple[Path, Path | None]]) -> None:
     for target, stale in installed:
         if stale is None:
@@ -202,19 +220,30 @@ def install_bundle(bundle: Path, folder: Path) -> None:
 
     with archive:
         targets = bundle_targets(archive, folder)
+        # The version goes last so that a killed install is offered the update again.
+        targets.sort(key=lambda item: item[1].name == "pyproject.toml")
         installed = []
+        # importlib.metadata keeps bin/base_library.zip open, and it can't be renamed until the
+        # cached object is garbage collected.
+        importlib.invalidate_caches()
+        gc.collect()
         try:
+            # VapourSynth would still load an old plugin left in bin/.
+            for path in dropped_files(folder, targets):
+                set_aside(path, installed)
             for name, target in targets:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                stale = None
                 if target.exists():
-                    stale = target.with_name(target.name + ".old")
-                    target.replace(stale)
-                installed.append((target, stale))
+                    set_aside(target, installed)
+                else:
+                    installed.append((target, None))
                 target.write_bytes(archive.read(name))
         except OSError as e:
             roll_back(installed)
             raise CharlotteError(translate("UPDATE_UNPACK_FAILED", error=e)) from e
+        except KeyboardInterrupt:
+            roll_back(installed)
+            raise
 
 
 def apply_update(info: UpdateInfo, reporter: Reporter) -> None:
@@ -227,7 +256,7 @@ def apply_update(info: UpdateInfo, reporter: Reporter) -> None:
     bundle = folder / "charlotte-update.zip"
     try:
         actual = download_bundle(info.download, bundle, reporter)
-        if actual != info.sha256.lower():
+        if actual != info.sha256:
             raise CharlotteError(
                 translate("UPDATE_DIGEST_MISMATCH", expected=info.sha256, actual=actual)
             )
@@ -261,7 +290,7 @@ def run_update(reporter: Reporter, json_mode: bool) -> None:
         log.error(reason)
         return
     log.info(translate("UPDATE_UPGRADED", current=info.current, latest=info.latest))
-    # The GUI restarts itself, and only a console window needs holding open to be read.
+    # The GUI restarts itself.
     if not json_mode:
         log.info(translate("UPDATE_RESTART"))
         pause_before_exit()

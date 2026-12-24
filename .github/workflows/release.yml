@@ -68,10 +68,10 @@ jobs:
           dotnet publish gui/MonsieurVerite/MonsieurVerite.csproj
           -c Release -p:Version=${{ env.VERSION }} -o bundle/charlotte
 
-      # .zip -> charlotte/ -> charlotte-cli.exe + charlotte-gui.exe
+      # .zip -> charlotte/ -> charlotte-cli.exe + charlotte-gui.exe + bin/
       - name: Assemble bundle
         run: |
-          Copy-Item dist/charlotte-cli.exe bundle/charlotte/
+          Copy-Item dist/charlotte-cli.exe, dist/bin bundle/charlotte/ -Recurse
           Compress-Archive -Path bundle/charlotte -DestinationPath dist/charlotte-${{ env.VERSION }}.zip
 
       - name: Upload Artifact

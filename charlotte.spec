@@ -1,3 +1,7 @@
+import shutil
+
+from pathlib import Path
+
 from PyInstaller.utils.hooks import collect_data_files
 
 
@@ -11,6 +15,8 @@ a = Analysis(
         ("pyproject.toml", "."),  # utils/version.py reads __version__ out of it at runtime
         ("vs/*.py", "vs"),
         ("locales/*.json", "locales"),
+        ("cards/effects/*.json", "cards/effects"),
+        ("cards/effects/textures/*.npz", "cards/effects/textures"),
         ("capture/secrets/*", "capture/secrets"),
         *collect_data_files(
             "vapoursynth",
@@ -47,17 +53,14 @@ a.binaries = [x for x in a.binaries if not x[0].lower().startswith("libvapoursyn
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.zipfiles,
-    a.datas,
     [],
+    exclude_binaries=True,
     name="charlotte-cli",
+    contents_directory="bin",  # utils/update.py cleans this folder by name
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    upx_exclude=[],
-    runtime_tmpdir=None,
     console=True,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -66,3 +69,14 @@ exe = EXE(
     entitlements_file=None,
     icon="docs/icon/icon.ico",
 )
+collected = COLLECT(exe, a.binaries, a.zipfiles, a.datas, name="charlotte-cli")
+
+# COLLECT wipes dist/charlotte-cli/ on every build. The .exe and bin/ are moved into dist/ to keep
+# keys.json, Subtitle/ and output/ beside the .exe so that a rebuild wouldn't delete them.
+dist = Path(DISTPATH)
+built = Path(collected.name)
+if (dist / "bin").exists():
+    shutil.rmtree(dist / "bin")
+(built / "bin").rename(dist / "bin")
+(built / "charlotte-cli.exe").replace(dist / "charlotte-cli.exe")
+built.rmdir()
