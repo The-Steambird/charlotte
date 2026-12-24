@@ -7,18 +7,17 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from conftest import flag_value
+from conftest import flag_value, require_libass
 from stages.ass import ASS
 from stages.encode import (
     DEFAULT_CRF,
     DEFAULT_PRESET,
-    X265_COLOUR_TAGS,
+    X265_COLOR_TAGS,
     encode_args,
-    filter_escape,
     parse_ffmpeg_stderr,
     subtitle_filter,
 )
-from utils.ffmpeg import ffmpeg_path
+from utils.ffmpeg import ffmpeg_path, filter_escape
 
 
 # --- encode_args ---
@@ -36,18 +35,18 @@ def test_effort_knobs_ride_only_with_the_slow_presets(preset, slow):
 
 @pytest.mark.parametrize(
     "given, expected",
-    [("rd=6", f"rd=6:{X265_COLOUR_TAGS}"), ("", X265_COLOUR_TAGS)],
+    [("rd=6", f"rd=6:{X265_COLOR_TAGS}"), ("", X265_COLOR_TAGS)],
     ids=["replaces-the-tuning", "empty-means-the-bare-preset"],
 )
-def test_given_params_replace_the_tuning_ahead_of_colour_tags(given, expected):
+def test_given_params_replace_the_tuning_ahead_of_color_tags(given, expected):
     cmd = encode_args(DEFAULT_CRF, DEFAULT_PRESET, given)
     assert flag_value(cmd, "-x265-params") == expected
 
 
-def test_colour_tags_go_through_x265_only():
+def test_color_tags_go_through_x265_only():
     """-colorspace on an untagged Y4M input makes ffmpeg convert, not tag."""
     cmd = encode_args(DEFAULT_CRF, DEFAULT_PRESET)
-    assert flag_value(cmd, "-x265-params").endswith(X265_COLOUR_TAGS)
+    assert flag_value(cmd, "-x265-params").endswith(X265_COLOR_TAGS)
     assert not {"-colorspace", "-color_primaries", "-color_trc"} & set(cmd)
 
 
@@ -102,13 +101,7 @@ def test_subtitle_rendered_at_frame_size_only_during_its_cue(tmp_path):
     1080p would be about 7 px tall near row 271. The subtitle sits under a directory named
     with every character `filter_escape` has to protect, because only ffmpeg's own parser
     can prove the escaping right."""
-    if not ffmpeg_path().exists():
-        pytest.skip("bundled ffmpeg.exe is not present")
-    filters = subprocess.run(
-        [str(ffmpeg_path()), "-hide_banner", "-filters"], capture_output=True, text=True, check=True
-    ).stdout
-    if " ass " not in filters:
-        pytest.skip("bundled ffmpeg was built without libass")
+    require_libass()
 
     sub_dir = tmp_path / "a' , [b];c"
     sub_dir.mkdir()

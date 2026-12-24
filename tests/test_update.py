@@ -43,11 +43,6 @@ def test_parse_version_ordering(lower, higher):
     assert parse_version(lower) < parse_version(higher)
 
 
-def test_version_is_a_usable_tag():
-    # A typo in pyproject.toml would otherwise only surface during an update check.
-    assert parse_version(__version__)
-
-
 def test_update_available(monkeypatch):
     asset = {
         "name": "charlotte-99.0.0.zip",

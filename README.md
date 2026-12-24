@@ -149,8 +149,9 @@ terminal on the front so that Windows' Process Scheduling Priority will prioriti
 | Option   | `--key [KEY]`            | `-k`      | Decryption key for a single file. Use `audioKey:aesKey` format for a 7.1+ file.                                                |
 | Option   | `--vapoursynth`          | `-vs`     | Apply the VapourSynth filter preset in `vs/default.py`.                                                                        |
 | Option   | `--hard-sub`             | `-hs`     | Burn the default subtitle language into the video with x265 and skip softsub muxing.                                           |
-| Option   | `--crf [VALUE]`          | `-crf`    | x265 CRF value for re-encoded output, i.e. `-vs` or `-hs` (default: `13`).                                                     |
-| Option   | `--preset [PRESET]`      | `-preset` | x265 preset for re-encoded output, i.e. `-vs` or `-hs` (default: `slow`).                                                      |
+| Option   | `--effect-cards`         | `-ec`     | Draw the animated name card into the cutscenes that have one, in the default subtitle language. Those also get `-vs`.          |
+| Option   | `--crf [VALUE]`          | `-crf`    | x265 CRF value for re-encoded output, i.e. `-vs`, `-hs` or `-ec` (default: `13`).                                              |
+| Option   | `--preset [PRESET]`      | `-preset` | x265 preset for re-encoded output, i.e. `-vs`, `-hs` or `-ec` (default: `slow`).                                               |
 | Option   | `--x265-params [PARAMS]` | `-x265`   | Custom x265 params (colon-separated). Overrides the built-in defaults below.                                                   |
 | Option   | `--probe`                | `-p`      | Only report what is available for each file (decryption key, local subtitles).                                                 |
 | Option   | `--crack`                | `-c`      | Recover key from USM file and report it, without demuxing or converting.                                                       |
@@ -161,7 +162,7 @@ terminal on the front so that Windows' Process Scheduling Priority will prioriti
 
 ### Encoding defaults
 
-When `-vs` or `-hs` is used, the following x265 params are applied automatically unless
+When `-vs`, `-hs` or `-ec` is used, the following x265 params are applied automatically unless
 `--x265-params` is set:
 
 ```

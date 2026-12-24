@@ -8,10 +8,10 @@
 --enable-demuxer=hca,yuv4mpegpipe,ivf,matroska,flac,ass
 --enable-parser=vp9,opus
 --enable-muxer=matroska,flac,rawvideo
---enable-decoder=hca,rawvideo
+--enable-decoder=hca,rawvideo,flac
 --enable-encoder=flac,libx265,libopus,rawvideo
 --enable-protocol=file,pipe
---enable-filter=aresample,scale,ass
+--enable-filter=aresample,scale,ass,adelay,amix
 --enable-libx265
 --enable-libopus
 --enable-libass

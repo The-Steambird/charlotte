@@ -12,6 +12,8 @@ from Crypto.Cipher import AES
 import pipeline
 import resources.keys
 
+from cards.bake import CardJob
+from cards.effect import CardSound
 from conftest import FakeReporter, chunk, flag_value, forbid_call, input_files, video_header
 from pipeline import (
     Options,
@@ -75,6 +77,7 @@ def make_options(tmp_path, **overrides) -> Options:
         "skip_existing": False,
         "flat": False,
         "hard_sub": False,
+        "effect_cards": False,
     }
     return Options(**defaults | overrides)
 
@@ -93,9 +96,10 @@ def stub_stages(monkeypatch):
     """Every stage after demux is stubbed. The font subsetting still runs but gets no fonts.
     That leaves one audio track and EN plus JP subtitles on disk. The encode writes its .part
     whether or not it reports `ok`, the way a failing ffmpeg does."""
-    calls = SimpleNamespace(ok=True, encode=None, mux=None, mux_error=None)
+    calls = SimpleNamespace(ok=True, sounds=[], encode=None, mux=None, mux_error=None)
 
     def audio(hca_files, audio_files, *args, **kwargs):
+        calls.sounds.append(kwargs["sound"])
         for path in audio_files:
             path.write_bytes(b"flac")
 
@@ -404,6 +408,74 @@ def test_hard_sub_without_the_default_language_skips_the_encode(
     process_usm(usm_file, opts, keys, reporter)
 
     assert "No DE subtitle" in caplog.text
+    assert stub_stages.mux is not None
+
+
+# --- effect cards ---
+
+
+@pytest.fixture
+def effect_card(monkeypatch):
+    """The subsetter cannot open these fonts, because they are names only."""
+    card = SimpleNamespace(sound=CardSound(Path("Sound.flac"), 110.129, 0.74))
+    monkeypatch.setattr(pipeline, "find_effect", lambda stem: card if stem == "Cs_Test" else None)
+    monkeypatch.setattr(pipeline, "subset_fonts", lambda *args: [])
+    return card
+
+
+def test_effect_cards_encode_the_card_in_the_default_subtitle_language(
+    stub_stages, effect_card, tmp_path, reporter
+):
+    font = tmp_path / "font" / "zh-cn.ttf"
+    usm_file, opts, keys = make_run(tmp_path, effect_cards=True, fonts=[font])
+
+    process_usm(usm_file, opts, keys, reporter)
+
+    subs = tmp_path / "out" / "Cs_Test" / "subs"
+    expected = CardJob("Cs_Test", "EN", font.parent, subs, effect_card.sound)
+    assert stub_stages.encode["card"] == expected
+    assert stub_stages.sounds == [effect_card.sound]
+    assert stub_stages.encode["filtered"] is True
+    assert "-vf" not in stub_stages.encode["ffmpeg_args"]
+    assert stub_stages.mux is None
+
+
+def test_effect_cards_and_hard_sub_share_one_encode(stub_stages, effect_card, tmp_path, reporter):
+    font = tmp_path / "font" / "zh-cn.ttf"
+    usm_file, opts, keys = make_run(tmp_path, effect_cards=True, hard_sub=True, fonts=[font])
+
+    process_usm(usm_file, opts, keys, reporter)
+
+    assert stub_stages.encode["card"].language == "EN"
+    assert "Cs_Test_EN.ass" in flag_value(stub_stages.encode["ffmpeg_args"], "-vf")
+
+
+def test_effect_card_is_not_drawn_without_its_font(
+    stub_stages, effect_card, tmp_path, reporter, monkeypatch, caplog
+):
+    """With nothing else asking for an encode, the cutscene stays lossless and its
+    dubs do not get the card's sound."""
+    monkeypatch.setattr(pipeline, "encode", forbid_call)
+    usm_file, opts, keys = make_run(tmp_path, effect_cards=True, fonts=[tmp_path / "ja-jp.ttf"])
+
+    process_usm(usm_file, opts, keys, reporter)
+
+    assert "zh-cn.ttf was not found" in caplog.text
+    assert stub_stages.sounds == [None]
+    assert stub_stages.mux is not None
+
+
+def test_failed_card_encode_takes_the_card_sound_out_again(
+    stub_stages, effect_card, tmp_path, reporter
+):
+    """The lossless copy shows no card, and the dubs already hold its sound by then."""
+    stub_stages.ok = False
+    font = tmp_path / "font" / "zh-cn.ttf"
+    usm_file, opts, keys = make_run(tmp_path, effect_cards=True, fonts=[font])
+
+    process_usm(usm_file, opts, keys, reporter)
+
+    assert stub_stages.sounds == [effect_card.sound, None]
     assert stub_stages.mux is not None
 
 

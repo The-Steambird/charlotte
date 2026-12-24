@@ -17,6 +17,7 @@ a = Analysis(
         ("locales/*.json", "locales"),
         ("cards/effects/*.json", "cards/effects"),
         ("cards/effects/textures/*.npz", "cards/effects/textures"),
+        ("cards/effects/sounds/*.flac", "cards/effects/sounds"),
         ("capture/secrets/*", "capture/secrets"),
         *collect_data_files(
             "vapoursynth",

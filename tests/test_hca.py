@@ -5,12 +5,16 @@ whether or not they match the original."""
 import random
 import struct
 
+import numpy as np
 import pytest
+import vapoursynth as vs
 
-from conftest import flag_value
+from cards.effect import CardSound, find_effect
+from conftest import flag_value, input_files, require_filters
 from resources.keys import DecryptionKey
-from stages.hca import HCA, build_cipher_table, crc16
+from stages.hca import AUDIO_CODECS, HCA, build_cipher_table, crc16, sound_mix
 from utils.errors import CharlotteError
+from utils.ffmpeg import run_ffmpeg
 
 
 KEY = DecryptionKey(0x77665544332211)
@@ -227,8 +231,51 @@ def test_convert_pipes_the_stream_to_ffmpeg(ffmpeg, tmp_path):
 
     assert flag_value(ffmpeg.cmd, "-f") == "hca"
     assert flag_value(ffmpeg.cmd, "-i") == "pipe:0"
+    assert "-filter_complex" not in ffmpeg.cmd
     assert ffmpeg.cmd[-1] == str(output)
     assert ffmpeg.input == bytes(hca.header) + bytes(hca.data)
+
+
+def test_convert_mixes_a_card_sound_over_the_dub(ffmpeg, tmp_path):
+    """The dub is the first input and keeps its length and its strength."""
+    sound = CardSound(tmp_path / "Sound.flac", 110.129, 0.74)
+    make_hca(tmp_path).convert(tmp_path / "Cs_Test_0.flac", codec="flac", sound=sound)
+
+    assert input_files(ffmpeg.cmd) == ["pipe:0", str(sound.path)]
+    assert flag_value(ffmpeg.cmd, "-filter_complex") == (
+        "[1:a]aresample=48000,adelay=110129:all=1[sound];"
+        "[0:a][sound]amix=duration=first:normalize=0:weights=1 0.74"
+    )
+
+
+def samples(path) -> np.ndarray:
+    """A 16-bit file's samples by channel. VapourSynth hands them out as unsigned."""
+    clip = vs.core.bs.AudioSource(str(path), cachemode=0)
+    frames = [[np.asarray(frame[side]) for side in range(2)] for frame in clip.frames()]
+    return np.concatenate(frames, axis=1).view(np.int16).astype(int)
+
+
+def test_card_sound_changes_the_dub_only_where_it_plays(tmp_path):
+    """Metatron's sound stands in for the dub, because the bundled ffmpeg can make neither an HCA
+    nor a tone. A second of it is laid over the dub from 2 s on at half its strength."""
+    require_filters("adelay", "amix")
+    source = find_effect("Cs_ZD_AQ703703_BCM_Boy").sound.path
+    names = ("dub", "short", "alone", "mixed")
+    dub, short, alone, mixed = (tmp_path / f"{name}.flac" for name in names)
+    _, encoder = AUDIO_CODECS["flac"]
+    run_ffmpeg(["-i", str(source), "-ar", "48000", *encoder, str(dub)], "dub")
+    run_ffmpeg(["-i", str(source), "-t", "1", *encoder, str(short)], "short")
+    run_ffmpeg(["-i", str(short), "-ar", "48000", *encoder, str(alone)], "alone")
+
+    graph = sound_mix(CardSound(short, 2.0, 0.5))
+    inputs = ["-i", str(dub), "-i", str(short)]
+    run_ffmpeg([*inputs, "-filter_complex", graph, *encoder, str(mixed)], "mix")
+
+    added = samples(mixed) - samples(dub)
+    start, end = 2 * 48000, 3 * 48000
+    assert not added[:, :start].any()
+    assert not added[:, end:].any()
+    assert np.abs(added[:, start:end] - 0.5 * samples(alone)).max() <= 1
 
 
 def test_convert_reports_ffmpeg_failure(ffmpeg, tmp_path, caplog):

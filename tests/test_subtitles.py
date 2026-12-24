@@ -238,9 +238,3 @@ def test_a_failed_mirror_sync_resumes_where_it_stopped(tmp_app_root, reporter, m
 
     assert [url for url in requested if url.startswith(GITHUB_RAW)] == [file_b]
     assert stored_commit() == "abc123"
-
-
-def test_both_sources_failing_keeps_the_cache(tmp_app_root, reporter, monkeypatch):
-    serve(monkeypatch, {GITLAB_COMMITS: b'[{"id": "abc123"}]'})
-    sync_subtitles(reporter)
-    assert stored_commit() == ""

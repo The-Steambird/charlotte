@@ -8,6 +8,13 @@ lazy from pathlib import Path
 VIDEO_END_FIXES = {"Cs_Natlan_AQ50120901_MVBT_VI": "00:01:06,53"}
 
 
+def game_font(lang: str) -> tuple[str, str]:
+    """The family name a language's lines ask for, and the game's file that carries it."""
+    if lang == "JP":
+        return "SDK_JP_Web", "ja-jp.ttf"
+    return "SDK_SC_Web", "zh-cn.ttf"
+
+
 class ASS:
     timing = re.compile(r"\d\d:\d\d:\d\d,\d\d")
     tags = r"{\blur1.2\xbord0.0666667}"
@@ -24,7 +31,7 @@ class ASS:
 
     def __init__(self, srt_file: Path, lang: str):
         self.srt_file = srt_file
-        self.font = "SDK_JP_Web" if lang == "JP" else "SDK_SC_Web"
+        self.font, _ = game_font(lang)
         self.dialog_lines: list[str] = []
 
     def parse_srt(self) -> bool:

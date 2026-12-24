@@ -3,11 +3,14 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass
+from functools import partial
 lazy from pathlib import Path
 
+from cards.bake import CardJob
+from cards.effect import CardSound, find_effect
 from resources.keys import DecryptionKey, Keys, find_video_version, video_key_from
 from resources.subtitles import local_subtitle_path
-from stages.ass import ASS
+from stages.ass import ASS, game_font
 from stages.crack import Recovery, crack_key
 from stages.encode import encode, encode_args, subtitle_filter
 from stages.hca import AUDIO_CODECS, HCA
@@ -35,6 +38,7 @@ class Options:
     skip_existing: bool
     flat: bool
     hard_sub: bool
+    effect_cards: bool
 
 
 def process_audio(
@@ -43,13 +47,14 @@ def process_audio(
     key: DecryptionKey,
     keep_decrypted: bool,
     codec: str,
+    sound: CardSound | None,
 ) -> None:
     def convert_one(hca_file: Path, audio_file: Path) -> None:
         hca = HCA(hca_file, key)
         hca.decrypt()
         if keep_decrypted:
             hca.save()
-        hca.convert(audio_file, codec)
+        hca.convert(audio_file, codec, sound)
 
     with ThreadPoolExecutor() as executor:
         list(executor.map(convert_one, hca_files, audio_files))
@@ -86,12 +91,29 @@ def process_subtitles(stem: str, folder: Path) -> list[Path]:
     return ass_files
 
 
+def card_job(stem: str, opts: Options, folder: Path) -> CardJob | None:
+    """The name card to draw into a cutscene, in the --default-sub language. Its text is sized
+    and placed for the game font, and in a fallback font it would sit wrong against the emblem."""
+    card = find_effect(stem)
+    if card is None:
+        return None
+    language = opts.default_subtitle
+    _, font_file = game_font(language)
+    fonts = {font.name: font for font in opts.fonts}
+    if font_file not in fonts:
+        log.warning(translate("EFFECT_CARD_NO_FONT", stem=stem, font=font_file))
+        return None
+    log.info(translate("EFFECT_CARD_DRAWING", stem=stem))
+    return CardJob(stem, language, fonts[font_file].parent, folder, card.sound)
+
+
 def encode_video(
     video: Path,
     partial_mkv: Path,
     audio_files: list[Path],
     subtitle_files: list[Path],
     font_subsets: list[Path],
+    card: CardJob | None,
     opts: Options,
     reporter: Reporter,
 ) -> bool:
@@ -105,7 +127,7 @@ def encode_video(
         else:
             log.info(translate("HARD_SUB_BURNING", name=burnt_subtitle.name))
 
-    if not (opts.vapoursynth or burnt_subtitle):
+    if not (opts.vapoursynth or burnt_subtitle or card):
         return False
 
     video_filter = subtitle_filter(burnt_subtitle, opts.fonts) if burnt_subtitle else None
@@ -120,7 +142,9 @@ def encode_video(
         default_audio=opts.default_audio,
         default_subtitle=opts.default_subtitle,
     )
-    if encode(source=video, reporter=reporter, ffmpeg_args=ffmpeg_args, filtered=opts.vapoursynth):
+    # A cutscene with a card re-encodes anyway, and it gets the filter whether or not -vs asked.
+    filtered = opts.vapoursynth or card is not None
+    if encode(video, reporter, ffmpeg_args, filtered=filtered, card=card):
         return True
     log.warning(translate("ENCODE_FALLBACK", stem=stem))
     return False
@@ -188,14 +212,18 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
         extension, _ = AUDIO_CODECS[opts.audio_codec]
         audio_files = [hca_file.with_suffix(extension) for hca_file in hca_files]
         created += audio_files
-        process_audio(
+        subs_folder = output_path / "subs"
+        card = card_job(stem, opts, subs_folder) if opts.effect_cards else None
+        sound = card.sound if card else None
+        convert_audio = partial(
+            process_audio,
             hca_files,
             audio_files,
             key,
             keep_decrypted=opts.no_cleanup,
             codec=opts.audio_codec,
         )
-        subs_folder = output_path / "subs"
+        convert_audio(sound=sound)
         subtitle_files = process_subtitles(stem, subs_folder)
         font_subsets = []
         if subtitle_files:
@@ -203,9 +231,12 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
         reporter.checkpoint()
 
         encoded = encode_video(
-            video, partial_mkv, audio_files, subtitle_files, font_subsets, opts, reporter
+            video, partial_mkv, audio_files, subtitle_files, font_subsets, card, opts, reporter
         )
         if not encoded:
+            if sound:
+                # The lossless copy has no card, and its dubs should not play the card's sound.
+                convert_audio(sound=None)
             mux(
                 video,
                 partial_mkv,

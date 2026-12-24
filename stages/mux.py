@@ -81,6 +81,9 @@ def mux_args(
             ]
         )
 
+    # Left to itself, ffmpeg picks a finer clock and then logs a cluster warning several times per
+    # second of video.
+    args.extend(["-timestamp_scale", "1000000"])
     args.extend(["-f", "matroska", str(output_file)])
     return args
 

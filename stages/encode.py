@@ -11,27 +11,17 @@ lazy from pathlib import Path
 
 lazy import vapoursynth as vs
 
-from utils.ffmpeg import ffmpeg_path
+from utils.ffmpeg import ffmpeg_path, filter_escape
 from utils.paths import bundle_root
+from utils.power import leave_efficiency_mode
 from utils.reporter import QueueReporter, Reporter, relay_worker
 from utils.strings import translate
+lazy from cards.bake import CardJob, bake
 
 
 DEFAULT_CRF = 13.0
 DEFAULT_PRESET = "slow"
-X265_COLOUR_TAGS = "colorprim=bt709:transfer=bt709:colormatrix=smpte170m"
-
-
-def filter_escape(value: str) -> str:
-    r"""Escapes a path for an option value inside `-vf`, which ffmpeg unescapes once as a filter
-    graph and then once more as that filter's options.
-
-        C:\out\a'b.ass               path
-        C\:\\out\\a\'b.ass           after the first re.sub for option parser
-        C\\:\\\\out\\\\a\\\'b.ass    after the second for graph parser
-    """
-    value = re.sub(r"([\\:'])", r"\\\1", value)
-    return re.sub(r"([\\'\[\],;])", r"\\\1", value)
+X265_COLOR_TAGS = "colorprim=bt709:transfer=bt709:colormatrix=smpte170m"
 
 
 def subtitle_filter(subtitle: Path, fonts: list[Path]) -> str:
@@ -80,7 +70,7 @@ def encode_args(
             ]
         x265_params = ":".join(tuning)
 
-    params = f"{x265_params}:{X265_COLOUR_TAGS}" if x265_params else X265_COLOUR_TAGS
+    params = f"{x265_params}:{X265_COLOR_TAGS}" if x265_params else X265_COLOR_TAGS
     args = ["-vf", video_filter] if video_filter else []
     args += [
         "-c:v", "libx265",
@@ -161,7 +151,9 @@ def worker(
     ffmpeg_args: list[str],
     queue: multiprocessing.Queue,
     stop: Event,
+    card: CardJob | None,
 ) -> None:
+    leave_efficiency_mode()
     vs.core.num_threads = min(8, max(1, multiprocessing.cpu_count() // 2))
 
     reporter = QueueReporter(queue)
@@ -173,6 +165,8 @@ def worker(
 
     try:
         clip = build_clip(source, filtered, reporter)
+        if card:
+            clip = bake(clip, card)
     except Exception as e:
         reporter.log("warning", translate("VS_CLIP_FAILED", stem=source.stem, error=e))
         queue.put(("result", False))
@@ -233,6 +227,7 @@ def encode(
     reporter: Reporter,
     ffmpeg_args: list[str],
     filtered: bool,
+    card: CardJob | None,
 ) -> bool:
     """The worker runs in its own process because BestSource keeps the .ivf open for as long as
     the VapourSynth core lives, which is the whole process, and the cleanup would fail to delete it.
@@ -241,7 +236,7 @@ def encode(
     stop = multiprocessing.Event()
     process = multiprocessing.Process(
         target=worker,
-        args=(source, filtered, ffmpeg_args, queue, stop),
+        args=(source, filtered, ffmpeg_args, queue, stop, card),
     )
     process.start()
     result = relay_worker(reporter, queue, process, stop)

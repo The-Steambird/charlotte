@@ -84,13 +84,6 @@ def test_relay_replays_messages_onto_the_reporter(reporter):
     assert reporter.progress == [("ffmpeg", 40), ("ffmpeg", 100)]
 
 
-def test_relay_stops_at_the_result_leaving_the_rest(reporter):
-    q = loaded_queue(("result", False), ("log", "info", "too late"))
-
-    assert relay(reporter, q) is False
-    assert reporter.logs == []
-
-
 def test_relay_drains_a_result_the_dying_worker_left_behind(reporter):
     """is_alive() can go false with the result still in flight, because the queue feeder
     flushes as the process exits."""

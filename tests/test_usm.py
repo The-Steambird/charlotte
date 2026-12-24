@@ -135,7 +135,7 @@ def bare_header(data_size: int, data_offset: int) -> bytes:
     return struct.pack(">4sIxBHB2xB16x", b"@SFA", data_size, data_offset, 0, 0, 0)
 
 
-# The reasons are in CLAUDE.md under read_chunks().
+# The reasons are in .claude/rules/decryption.md under read_chunks().
 @pytest.mark.parametrize(
     "data, match",
     [

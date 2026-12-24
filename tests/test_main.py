@@ -235,6 +235,7 @@ def test_the_guis_convert_command_reaches_the_options(pipeline_stub, tmp_path):
         "--flat",
         "--vapoursynth",
         "--hard-sub",
+        "--effect-cards",
         "--crf", "18",
         "--preset", "medium",
         "--x265-params", "aq-mode=3",
@@ -257,6 +258,7 @@ def test_the_guis_convert_command_reaches_the_options(pipeline_stub, tmp_path):
         skip_existing=True,
         flat=True,
         hard_sub=True,
+        effect_cards=True,
     )
     assert pipeline_stub.manual_key == "12345"
 

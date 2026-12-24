@@ -138,6 +138,10 @@ def run(
         bool,
         typer.Option("--hard-sub", "-hs", help=translate("HELP_HARD_SUB")),
     ] = False,
+    effect_cards: Annotated[
+        bool,
+        typer.Option("--effect-cards", "-ec", help=translate("HELP_EFFECT_CARDS")),
+    ] = False,
     crf: Annotated[
         float,
         typer.Option("--crf", "-crf", help=translate("HELP_CRF")),
@@ -279,6 +283,7 @@ def run(
         skip_existing=skip_existing,
         flat=flat,
         hard_sub=hard_sub,
+        effect_cards=effect_cards,
     )
 
     failures = process_all(usm_files, opts, keys, reporter)

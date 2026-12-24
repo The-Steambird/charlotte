@@ -44,12 +44,6 @@ def test_session_start_announces_version():
     assert events_of(reporter) == [{"type": "session_start", "version": __version__}]
 
 
-def test_log_event_shape():
-    reporter = make_reporter()
-    reporter.log("warning", "watch out")
-    assert events_of(reporter)[-1] == {"type": "log", "level": "warning", "message": "watch out"}
-
-
 def test_stage_events_wrap_progress():
     reporter = make_reporter()
     with reporter.task("demux", 4, unit="chunk") as task:

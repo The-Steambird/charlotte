@@ -8,6 +8,7 @@ from resources.keys import KEY_MASK, DecryptionKey
 from utils.errors import CharlotteError
 from utils.ffmpeg import run_ffmpeg
 from utils.strings import translate
+lazy from cards.effect import CardSound
 
 
 AUDIO_CODECS = {
@@ -96,6 +97,17 @@ def build_cipher_table(key: int) -> bytearray:
     table[0] = 0
     table[0xFF] = 0xFF
     return table
+
+
+def sound_mix(sound: CardSound) -> str:
+    """The filter graph that lays a card's sound over a dub. Without normalize=0 amix would turn the
+    dub down for as long as the sound plays. Every dub is 48 kHz, and without aresample amix may
+    bring the dub to the sound's rate instead."""
+    delay = round(sound.start * 1000)
+    return (
+        f"[1:a]aresample=48000,adelay={delay}:all=1[sound];"
+        f"[0:a][sound]amix=duration=first:normalize=0:weights=1 {sound.gain}"
+    )
 
 
 class HCA:
@@ -196,7 +208,10 @@ class HCA:
             f.write(self.header)
             f.write(self.data)
 
-    def convert(self, output_file: Path, codec: str) -> None:
+    def convert(self, output_file: Path, codec: str, sound: CardSound | None = None) -> None:
         _, encoder_args = AUDIO_CODECS[codec]
-        args = ["-f", "hca", "-i", "pipe:0", *encoder_args, str(output_file)]
+        args = ["-f", "hca", "-i", "pipe:0"]
+        if sound:
+            args += ["-i", str(sound.path), "-filter_complex", sound_mix(sound)]
+        args += [*encoder_args, str(output_file)]
         run_ffmpeg(args, translate("AUDIO_ENCODE_FAILED"), input=self.header + self.data)
