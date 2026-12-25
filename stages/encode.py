@@ -58,6 +58,8 @@ def encode_args(
                 "ctu=32",
                 "ref=5",
                 "bframes=8",
+                "b-pyramid=1",
+                "no-mcstf=1",
                 "lookahead-slices=0",
                 "rd=4",
                 "max-merge=5",

@@ -173,7 +173,7 @@ With `--preset slow` (default), `slower`, `veryslow` or `placebo`, these will be
 additionally:
 
 ```
-ctu=32:ref=5:bframes=8:lookahead-slices=0:rd=4:max-merge=5:rskip=0:b-intra=1:subme=4:no-limit-modes=1:tu-intra-depth=2:tu-inter-depth=2
+ctu=32:ref=5:bframes=8:b-pyramid=1:no-mcstf=1:lookahead-slices=0:rd=4:max-merge=5:rskip=0:b-intra=1:subme=4:no-limit-modes=1:tu-intra-depth=2:tu-inter-depth=2
 ```
 
 These options are highly optimized for video quality, I do not recommend changing them unless you

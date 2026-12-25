@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from conftest import flag_value, require_libass
+from conftest import flag_value, require_filters
 from stages.ass import ASS
 from stages.encode import (
     DEFAULT_CRF,
@@ -101,7 +101,7 @@ def test_subtitle_rendered_at_frame_size_only_during_its_cue(tmp_path):
     1080p would be about 7 px tall near row 271. The subtitle sits under a directory named
     with every character `filter_escape` has to protect, because only ffmpeg's own parser
     can prove the escaping right."""
-    require_libass()
+    require_filters("ass")
 
     sub_dir = tmp_path / "a' , [b];c"
     sub_dir.mkdir()
