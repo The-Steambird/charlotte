@@ -1,6 +1,7 @@
 import ctypes
 
 from ctypes import wintypes
+lazy from subprocess import Popen
 
 
 class PowerThrottling(ctypes.Structure):
@@ -11,13 +12,14 @@ class PowerThrottling(ctypes.Structure):
     ]
 
 
-def leave_efficiency_mode() -> None:
-    """Windows can run a process without a window in front in its efficiency mode, and a name card
-    then takes nearly twice as long to draw. A Windows too old to know the setting refuses the call
-    and changes nothing."""
+def leave_efficiency_mode(process: Popen | None = None) -> None:
+    """Minimizing Charlotte is forced into efficiency mode by Windows, which makes all encoding
+    tasks significantly slower. This covers the current process unless a `process` is given,
+    as a child process (like ffmpeg) does not inherit the setting."""
     process_power_throttling, execution_speed = 4, 1
     kernel32 = ctypes.WinDLL("kernel32")
     kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    handle = int(process._handle) if process else kernel32.GetCurrentProcess()
     kernel32.SetProcessInformation.argtypes = [
         wintypes.HANDLE,
         ctypes.c_int,
@@ -27,7 +29,7 @@ def leave_efficiency_mode() -> None:
     # Naming the speed in the control mask but not in the state mask turns the throttling off.
     wanted = PowerThrottling(version=1, control_mask=execution_speed, state_mask=0)
     kernel32.SetProcessInformation(
-        kernel32.GetCurrentProcess(),
+        handle,
         process_power_throttling,
         ctypes.byref(wanted),
         ctypes.sizeof(wanted),
