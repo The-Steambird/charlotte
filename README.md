@@ -130,10 +130,6 @@ For help:
 charlotte-cli --help
 ```
 
-**Tip**: If you're running with `-vs` flag, for higher encoding speed, setting charlotte-cli.exe to
-High priority in Task Manager > Details can help. Alternatively, you can leave the
-terminal on the front so that Windows' Process Scheduling Priority will prioritize Charlotte.
-
 ### Options
 
 | Type     | Flag                     | Alias     | Description                                                                                                                    |
