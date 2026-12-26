@@ -216,13 +216,15 @@ class EffectCard:
 
     def starfield(self, shader: dict, size: tuple, box: tuple):
         """The dark boxes' light, held to 1 like the game's 8-bit target. It is worked out on the
-        1440p screen and averaged down to the frame's box."""
+        1440p screen and averaged down to the frame's box, or on the frame's own grid when that is
+        larger."""
         height, width = size
+        tall_screen, wide_screen = max(SCREEN[1], height), max(SCREEN[0], width)
         y0, y1, x0, x1 = box
-        rows = area_weights(SCREEN[1], height, y0, y1)
-        columns = area_weights(SCREEN[0], width, x0, x1)
-        x = (np.arange(columns[0], columns[0] + columns[1].max() + 1) + 0.5) / SCREEN[0]
-        y = 1 - (np.arange(rows[0], rows[0] + rows[1].max() + 1) + 0.5) / SCREEN[1]
+        rows = area_weights(tall_screen, height, y0, y1)
+        columns = area_weights(wide_screen, width, x0, x1)
+        x = (np.arange(columns[0], columns[0] + columns[1].max() + 1) + 0.5) / wide_screen
+        y = 1 - (np.arange(rows[0], rows[0] + rows[1].max() + 1) + 0.5) / tall_screen
         material = self.data["materials"][shader["material"]]
         color = np.asarray(shader["colour"], np.float32)
         light = np.empty((len(y), len(x), 3), np.float32)

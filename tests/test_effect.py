@@ -466,6 +466,26 @@ def test_burns_show_each_event_on_its_own_video_frame(tmp_path):
     assert shown == [False, False, False, True, False, False]
 
 
+def test_text_looks_the_same_in_an_upscaled_video(tmp_path):
+    """libass takes blur and perspective in pixels of the video when the script names no layout
+    size."""
+    require_filters("ass")
+    header = BURN_HEADER.replace("{font}", "SDK_SC_Web")
+    event = (
+        r"Dialogue: 0,0:00:00.00,0:00:01.00,Card,,0,0,0,,"
+        r"{\an7\pos(156,94)\org(256,144)\fry40\blur20\p1}m 0 0 l 200 0 200 100 0 100"
+    )
+    shown = []
+    for scale in (1, 2):
+        job = bake.CardJob("Cs_A", "EN", tmp_path, tmp_path / str(scale))
+        burns = bake.Burns(job, header + event + "\n", 0, 1, (270 * scale, 480 * scale))
+        black, _ = burns.frame(0)
+        shown.append(black.reshape(270, scale, 480, scale, 3).mean(axis=(1, 3)))
+    small, large = shown
+    assert small.max() > 0.9
+    assert np.abs(large - small).max() < 0.1
+
+
 def test_running_burns_do_not_hold_their_folder(tmp_path):
     """A cancel deletes the folder right after the worker exits, while its burns may still be
     shutting down. Windows refuses to delete a folder that a process has as its working

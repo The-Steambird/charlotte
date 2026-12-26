@@ -18,6 +18,7 @@ dependencies = [
     "vapoursynth-bestsource>=23",
     "vapoursynth-deblock>=10.0",
     "vapoursynth-edgemasks>=5.0",
+    "vapoursynth-mlrt-ort>=17.1.2",
     "vapoursynth-resize2>=0.5.1",
     "vapoursynth-vszip>=25.0.0",
     "vapoursynth-zsmooth>=0.20.1",

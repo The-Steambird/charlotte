@@ -14,6 +14,7 @@ a = Analysis(
     datas=[
         ("pyproject.toml", "."),  # utils/version.py reads __version__ out of it at runtime
         ("vs/*.py", "vs"),
+        ("vs/ArtCNN*", "vs"),
         ("locales/*.json", "locales"),
         ("cards/effects/*.json", "cards/effects"),
         ("cards/effects/textures/*.npz", "cards/effects/textures"),

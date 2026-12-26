@@ -36,7 +36,9 @@ def choice_option(*names: str, help: str, choices: list[str]) -> OptionInfo:
     allowed = ", ".join(shown)
     metavar = "[" + "|".join(shown) + "]"
 
-    def normalize(value: str) -> str:
+    def normalize(value: str | None) -> str | None:
+        if value is None:
+            return None
         canonical = canonical_by_key.get(value.casefold())
         if canonical is None:
             raise typer.BadParameter(translate("CHOICE_INVALID", choices=allowed))
@@ -142,6 +144,15 @@ def run(
         bool,
         typer.Option("--effect-cards", "-ec", help=translate("HELP_EFFECT_CARDS")),
     ] = False,
+    upscale: Annotated[
+        str | None,
+        choice_option(
+            "--upscale",
+            "-up",
+            help=translate("HELP_UPSCALE"),
+            choices=["1440", "2160"],
+        ),
+    ] = None,
     crf: Annotated[
         float,
         typer.Option("--crf", "-crf", help=translate("HELP_CRF")),
@@ -284,6 +295,7 @@ def run(
         flat=flat,
         hard_sub=hard_sub,
         effect_cards=effect_cards,
+        upscale=int(upscale) if upscale else None,
     )
 
     failures = process_all(usm_files, opts, keys, reporter)

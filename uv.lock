@@ -55,6 +55,7 @@ dependencies = [
     { name = "vapoursynth-bestsource" },
     { name = "vapoursynth-deblock" },
     { name = "vapoursynth-edgemasks" },
+    { name = "vapoursynth-mlrt-ort" },
     { name = "vapoursynth-resize2" },
     { name = "vapoursynth-vszip" },
     { name = "vapoursynth-zsmooth" },
@@ -86,6 +87,7 @@ requires-dist = [
     { name = "vapoursynth-bestsource", specifier = ">=23" },
     { name = "vapoursynth-deblock", specifier = ">=10.0" },
     { name = "vapoursynth-edgemasks", specifier = ">=5.0" },
+    { name = "vapoursynth-mlrt-ort", specifier = ">=17.1.2" },
     { name = "vapoursynth-resize2", specifier = ">=0.5.1" },
     { name = "vapoursynth-vszip", specifier = ">=25.0.0" },
     { name = "vapoursynth-zsmooth", specifier = ">=0.20.1" },
@@ -807,6 +809,21 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/62/31/e13458d5d4e3359dfe75f3b92c18e719584756943b9f898a5f2300fd4760/vapoursynth_edgemasks-5.0-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:b7e93d7079046178fa4e748579c33fd044bbe6f5b3e596694b8df9e83937feaf", size = 1091690, upload-time = "2026-11-17T13:49:26.79Z" },
     { url = "https://files.pythonhosted.org/packages/3c/a2/4b83e1fc8fa29c2d36592c17bcac55e50ba81d6dbf3acc8eebdf99ca3a73/vapoursynth_edgemasks-5.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:9c946d579b484e085061afe39ebd5322fcddbe43c4c313822aa80f5afee446a3", size = 1264047, upload-time = "2026-11-17T13:49:29.289Z" },
     { url = "https://files.pythonhosted.org/packages/b2/65/82e9da21f0b12eca044cfca7e96797f22aafc67ef00de24d653eea533d7d/vapoursynth_edgemasks-5.0-py3-none-win_amd64.whl", hash = "sha256:9e89c2a0ebc29c8c9931943f7b7538d0ad7a68392e2f4ee8732290bc17453432", size = 299867, upload-time = "2026-11-17T13:49:30.658Z" },
+]
+
+[[package]]
+name = "vapoursynth-mlrt-ort"
+version = "17.1.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/41/76/360fa3d9f6da9f7416cd587148238efadd305674e5c972751e5ef010f8d1/vapoursynth_mlrt_ort-17.1.2.tar.gz", hash = "sha256:8d4491d82dd0260729ce4d0696ab616e1b1e59ae74481f6e4a68fff0b95ee4e6", size = 104811, upload-time = "2026-12-18T00:24:46.318Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d6/70/b8eec244edf67d7b3990eb395d9d1c815bbd50635ce5085a679a6ad2f215/vapoursynth_mlrt_ort-17.1.2-py3-none-macosx_15_0_arm64.whl", hash = "sha256:041ac60bb3ea22027ee7c4b52ea9f8597de21d458bb3344a7bb23cb2db146294", size = 9952596, upload-time = "2026-12-18T00:24:35.473Z" },
+    { url = "https://files.pythonhosted.org/packages/83/e3/3a41a3d6644dedb0a858d57c925f0a167bcc9429d7d3c96c6abb28f6b637/vapoursynth_mlrt_ort-17.1.2-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:87d1c51f524062f75126e368f1e85df2e4b91ad1e5fa51bb64cc96631ef17706", size = 10021369, upload-time = "2026-12-18T00:24:38.121Z" },
+    { url = "https://files.pythonhosted.org/packages/16/23/2731397182178323e0a9ab873ffc8c8d428150339c9850f5a9716f22cf78/vapoursynth_mlrt_ort-17.1.2-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:c8cd4641301520ee4ab229144101765b7170fe1d4146790b0c7850e5d36a319e", size = 12561982, upload-time = "2026-12-18T00:24:41.212Z" },
+    { url = "https://files.pythonhosted.org/packages/bc/74/b0440714a9579a4d60036ad0f6aed5be6a0bbd7e1f707fc8aaa71e9942e2/vapoursynth_mlrt_ort-17.1.2-py3-none-win_amd64.whl", hash = "sha256:dc6678aa6162db3a8cb1cb77b7ddde1b99d2e0ec3f03a7288a010a782beaf77c", size = 16729604, upload-time = "2026-12-18T00:24:44.102Z" },
 ]
 
 [[package]]

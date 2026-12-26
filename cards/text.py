@@ -13,16 +13,18 @@ lazy import numpy as np
 
 
 FPS = 30
-# libass reads \blur in pixels of the video, and every cutscene with a card is 1080p.
+# libass reads \blur in pixels of the layout size in BURN_HEADER.
 BLUR_PER_SCRIPT = 1080 / 288
-# libass and VSFilter view an event's \frx and \fry from 20000/64 video pixels in front of \org.
+# libass views an event's \frx and \fry from 20000/64 of those pixels in front of \org.
 CAMERA = 20000 / 64 / BLUR_PER_SCRIPT
 
 # Without the matrix line ffmpeg's libass would squeeze the colors of the RGB burns to TV range.
-# Kerning is off because Unity's legacy Text applies none.
+# Kerning is off because Unity's legacy Text applies none. Without the layout size libass would
+# take the size of the video for it, and an upscaled one would get too little blur and the wrong
+# perspective.
 BURN_HEADER = (
     "[Script Info]\nScriptType: v4.00+\nScaledBorderAndShadow: yes\nWrapStyle: 2\nKerning: no\n"
-    "YCbCr Matrix: None\nPlayResX: 512\nPlayResY: 288\n\n"
+    "YCbCr Matrix: None\nLayoutResX: 1920\nLayoutResY: 1080\nPlayResX: 512\nPlayResY: 288\n\n"
     "[V4+ Styles]\n"
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
     "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "

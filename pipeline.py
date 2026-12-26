@@ -39,6 +39,7 @@ class Options:
     flat: bool
     hard_sub: bool
     effect_cards: bool
+    upscale: int | None
 
 
 def process_audio(
@@ -127,7 +128,7 @@ def encode_video(
         else:
             log.info(translate("HARD_SUB_BURNING", name=burnt_subtitle.name))
 
-    if not (opts.vapoursynth or burnt_subtitle or card):
+    if not (opts.vapoursynth or opts.upscale or burnt_subtitle or card):
         return False
 
     video_filter = subtitle_filter(burnt_subtitle, opts.fonts) if burnt_subtitle else None
@@ -144,7 +145,7 @@ def encode_video(
     )
     # A cutscene with a card re-encodes anyway, and it gets the filter whether or not -vs asked.
     filtered = opts.vapoursynth or card is not None
-    if encode(video, reporter, ffmpeg_args, filtered=filtered, card=card):
+    if encode(video, reporter, ffmpeg_args, filtered=filtered, upscale=opts.upscale, card=card):
         return True
     log.warning(translate("ENCODE_FALLBACK", stem=stem))
     return False

@@ -78,6 +78,7 @@ def make_options(tmp_path, **overrides) -> Options:
         "flat": False,
         "hard_sub": False,
         "effect_cards": False,
+        "upscale": None,
     }
     return Options(**defaults | overrides)
 
@@ -409,6 +410,19 @@ def test_hard_sub_without_the_default_language_skips_the_encode(
 
     assert "No DE subtitle" in caplog.text
     assert stub_stages.mux is not None
+
+
+# --- upscale ---
+
+
+def test_upscale_alone_encodes_without_the_filter(stub_stages, tmp_path, reporter):
+    usm_file, opts, keys = make_run(tmp_path, upscale=2160)
+
+    process_usm(usm_file, opts, keys, reporter)
+
+    assert stub_stages.encode["upscale"] == 2160
+    assert stub_stages.encode["filtered"] is False
+    assert stub_stages.mux is None
 
 
 # --- effect cards ---

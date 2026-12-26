@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import vapoursynth as vs
 
 from conftest import flag_value, require_filters
 from stages.ass import ASS
@@ -18,6 +19,29 @@ from stages.encode import (
     subtitle_filter,
 )
 from utils.ffmpeg import ffmpeg_path, filter_escape
+from vs.upscale import upscale
+
+
+# --- upscale ---
+
+
+@pytest.mark.parametrize(
+    "source, color", [(vs.YUV420P8, [120, 90, 200]), (vs.YUV420P10, [480, 360, 800])]
+)
+def test_upscale_keeps_the_colors(source, color):
+    """The source is 8-bit without the filter and 10-bit with it. A wrong range or matrix on the
+    way through the model would shift all of the video."""
+    clip = vs.core.std.BlankClip(format=source, width=64, height=32, length=1, color=color)
+    try:
+        upscaled = upscale(clip, 48)
+    except vs.Error as e:
+        if "ExecutionProvider_DML" in str(e):
+            pytest.skip("no GPU with DirectX 12")
+        raise
+    frame = upscaled.get_frame(0)
+    assert (frame.width, frame.height, frame.format.id) == (96, 48, vs.YUV420P10)
+    middles = [np.asarray(frame[plane])[12, 24] for plane in range(3)]
+    assert middles == pytest.approx([480, 360, 800], abs=1)
 
 
 # --- encode_args ---

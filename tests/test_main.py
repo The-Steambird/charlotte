@@ -236,6 +236,7 @@ def test_the_guis_convert_command_reaches_the_options(pipeline_stub, tmp_path):
         "--vapoursynth",
         "--hard-sub",
         "--effect-cards",
+        "--upscale", "2160",
         "--crf", "18",
         "--preset", "medium",
         "--x265-params", "aq-mode=3",
@@ -259,6 +260,7 @@ def test_the_guis_convert_command_reaches_the_options(pipeline_stub, tmp_path):
         flat=True,
         hard_sub=True,
         effect_cards=True,
+        upscale=2160,
     )
     assert pipeline_stub.manual_key == "12345"
 

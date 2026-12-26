@@ -134,11 +134,17 @@ def parse_ffmpeg_stderr(process: subprocess.Popen, task, reporter: Reporter) -> 
             reporter.log(level, line)
 
 
-def build_clip(source: Path, filtered: bool, reporter: Reporter):
+def build_clip(source: Path, filtered: bool, upscale: int | None, reporter: Reporter):
     if filtered:
         reporter.log("info", translate("VS_FILTER_APPLYING", script="vs/default.py"))
-        return importlib.import_module("vs.default").filter_chain(source)
-    return vs.core.bs.VideoSource(str(source), showprogress=False)
+        clip = importlib.import_module("vs.default").filter_chain(source)
+    else:
+        clip = vs.core.bs.VideoSource(str(source), showprogress=False)
+
+    if upscale:
+        reporter.log("info", translate("UPSCALING", height=upscale))
+        clip = importlib.import_module("vs.upscale").upscale(clip, upscale)
+    return clip
 
 
 def kill_on_stop(stop: Event, process: subprocess.Popen) -> None:
@@ -150,13 +156,16 @@ def kill_on_stop(stop: Event, process: subprocess.Popen) -> None:
 def worker(
     source: Path,
     filtered: bool,
+    upscale: int | None,
     ffmpeg_args: list[str],
     queue: multiprocessing.Queue,
     stop: Event,
     card: CardJob | None,
 ) -> None:
     leave_efficiency_mode()
-    vs.core.num_threads = min(8, max(1, multiprocessing.cpu_count() // 2))
+    # A name card at 4K takes about 600 MB per thread. Four threads still keep well ahead of x265.
+    most_threads = 4 if upscale else 8
+    vs.core.num_threads = min(most_threads, max(1, multiprocessing.cpu_count() // 2))
 
     reporter = QueueReporter(queue)
 
@@ -166,7 +175,7 @@ def worker(
             sys.path.insert(0, str(path))
 
     try:
-        clip = build_clip(source, filtered, reporter)
+        clip = build_clip(source, filtered, upscale, reporter)
         if card:
             clip = bake(clip, card)
     except Exception as e:
@@ -192,6 +201,7 @@ def worker(
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
     )
+    leave_efficiency_mode(process)
 
     # Closing stdin is not enough to stop ffmpeg on a cancel.
     threading.Thread(target=kill_on_stop, args=(stop, process), daemon=True).start()
@@ -229,6 +239,7 @@ def encode(
     reporter: Reporter,
     ffmpeg_args: list[str],
     filtered: bool,
+    upscale: int | None,
     card: CardJob | None,
 ) -> bool:
     """The worker runs in its own process because BestSource keeps the .ivf open for as long as
@@ -238,7 +249,7 @@ def encode(
     stop = multiprocessing.Event()
     process = multiprocessing.Process(
         target=worker,
-        args=(source, filtered, ffmpeg_args, queue, stop, card),
+        args=(source, filtered, upscale, ffmpeg_args, queue, stop, card),
     )
     process.start()
     result = relay_worker(reporter, queue, process, stop)
