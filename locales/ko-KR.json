@@ -108,7 +108,7 @@
   "FONTS_MISSING": "글꼴이 없어 원신 설치 폴더에서 복사하는 중...",
   "FONT_CACHED": "게임 설치 폴더에서 {name}을(를) 복사했습니다.",
   "FONTS_COPY_FAILED": "글꼴 복사 실패: {error}",
-  "FONTS_FALLBACK": "자막에 시스템 기본 글꼴이 사용됩니다. 공식 글꼴을 사용하려면 {path}에 있는 font 폴더를 charlotte-cli.exe와 같은 위치에 복사하세요.",
+  "FONTS_FALLBACK": "자막에 시스템 기본 글꼴이 사용되고 네임 카드는 그려지지 않습니다. 공식 글꼴을 사용하려면 {path}에 있는 font 폴더를 charlotte-cli.exe와 같은 위치에 복사하세요.",
   "KEYS_FETCHING": "keys.json 다운로드 중...",
   "KEYS_FETCHED": "keys.json을 다운로드했습니다.",
   "KEYS_DOWNLOAD_FAILED": "keys.json 다운로드 실패: {error}",

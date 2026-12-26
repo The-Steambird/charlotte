@@ -108,7 +108,7 @@
   "FONTS_MISSING": "Faltan fuentes, copiándolas desde la instalación de Genshin Impact...",
   "FONT_CACHED": "{name} copiada desde la instalación del juego.",
   "FONTS_COPY_FAILED": "No se pudieron copiar las fuentes: {error}",
-  "FONTS_FALLBACK": "Los subtítulos usarán la fuente predeterminada del sistema. Para usar las fuentes oficiales, copia la carpeta font de {path} junto a charlotte-cli.exe.",
+  "FONTS_FALLBACK": "Los subtítulos usarán la fuente predeterminada del sistema y no se dibujarán las tarjetas de nombre. Para usar las fuentes oficiales, copia la carpeta font de {path} junto a charlotte-cli.exe.",
   "KEYS_FETCHING": "Descargando keys.json...",
   "KEYS_FETCHED": "keys.json descargado.",
   "KEYS_DOWNLOAD_FAILED": "No se pudo descargar keys.json: {error}",

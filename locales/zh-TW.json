@@ -108,7 +108,7 @@
   "FONTS_MISSING": "缺少字型，正在從原神安裝目錄複製…",
   "FONT_CACHED": "已從遊戲安裝目錄複製 {name}。",
   "FONTS_COPY_FAILED": "複製字型失敗：{error}",
-  "FONTS_FALLBACK": "字幕將使用系統預設字型。若要使用官方字型，請將 {path} 中的 font 資料夾複製到 charlotte-cli.exe 所在的位置。",
+  "FONTS_FALLBACK": "字幕將使用系統預設字型，並且不會繪製名字卡。若要使用官方字型，請將 {path} 中的 font 資料夾複製到 charlotte-cli.exe 所在的位置。",
   "KEYS_FETCHING": "正在下載 keys.json…",
   "KEYS_FETCHED": "已下載 keys.json。",
   "KEYS_DOWNLOAD_FAILED": "下載 keys.json 失敗：{error}",

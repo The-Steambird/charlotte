@@ -108,7 +108,7 @@
   "FONTS_MISSING": "Faltam tipos de letra, a copiá-los da instalação do Genshin Impact...",
   "FONT_CACHED": "{name} copiado da instalação do jogo.",
   "FONTS_COPY_FAILED": "Não foi possível copiar os tipos de letra: {error}",
-  "FONTS_FALLBACK": "As legendas vão usar o tipo de letra predefinido do sistema. Para usar os tipos de letra oficiais, copie a pasta font que está em {path} para junto do charlotte-cli.exe.",
+  "FONTS_FALLBACK": "As legendas vão usar o tipo de letra predefinido do sistema e os cartões de nome não serão desenhados. Para usar os tipos de letra oficiais, copie a pasta font que está em {path} para junto do charlotte-cli.exe.",
   "KEYS_FETCHING": "A transferir o keys.json...",
   "KEYS_FETCHED": "keys.json transferido.",
   "KEYS_DOWNLOAD_FAILED": "Não foi possível transferir o keys.json: {error}",

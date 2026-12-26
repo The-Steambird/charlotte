@@ -109,7 +109,7 @@
   "FONTS_MISSING": "Fonts missing, copying them from the Genshin Impact installation...",
   "FONT_CACHED": "Copied {name} from the game installation.",
   "FONTS_COPY_FAILED": "Failed to copy fonts: {error}",
-  "FONTS_FALLBACK": "Subtitles will use the default system font. To use the official fonts, copy the font folder in {path} next to charlotte-cli.exe.",
+  "FONTS_FALLBACK": "Subtitles will use the default system font and name card drawing will be disabled. To use the official fonts, copy the font folder in {path} next to charlotte-cli.exe.",
   "KEYS_FETCHING": "Downloading keys.json...",
   "KEYS_FETCHED": "Downloaded keys.json.",
   "KEYS_DOWNLOAD_FAILED": "Failed to download keys.json: {error}",

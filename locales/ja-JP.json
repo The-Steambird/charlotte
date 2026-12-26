@@ -108,7 +108,7 @@
   "FONTS_MISSING": "フォントがありません。原神のインストールフォルダーからコピーしています…",
   "FONT_CACHED": "ゲームのインストールフォルダーから {name} をコピーしました。",
   "FONTS_COPY_FAILED": "フォントをコピーできませんでした: {error}",
-  "FONTS_FALLBACK": "字幕にはシステムの既定のフォントが使われます。公式フォントを使うには、{path} にある font フォルダーを charlotte-cli.exe と同じ場所にコピーしてください。",
+  "FONTS_FALLBACK": "字幕にはシステムの既定のフォントが使われ、ネームカードは描画されません。公式フォントを使うには、{path} にある font フォルダーを charlotte-cli.exe と同じ場所にコピーしてください。",
   "KEYS_FETCHING": "keys.json をダウンロードしています…",
   "KEYS_FETCHED": "keys.json をダウンロードしました。",
   "KEYS_DOWNLOAD_FAILED": "keys.json をダウンロードできませんでした: {error}",
