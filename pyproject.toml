@@ -7,13 +7,13 @@ requires-python = ">=3.15"
 readme = "README.md"
 maintainers = [{ name = "Mint" }]
 dependencies = [
-    "numpy>=2.5.5",
+    "numpy>=2.6.0",
     "orjson>=3.13.0",
-    "pycryptodome>=4.8.0",
+    "pycryptodome>=4.8.1",
     "typer>=0.29.5",
     "uharfbuzz>=0.57.0",
     "urllib3>=2.8.1",
-    "vapoursynth>=82",
+    "vapoursynth>=83",
     "vapoursynth-akarin>=1.5.0",
     "vapoursynth-bestsource>=23",
     "vapoursynth-deblock>=10.0",
