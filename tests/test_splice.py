@@ -1,6 +1,6 @@
 import subprocess
 
-from pathlib import Path
+lazy from pathlib import Path
 
 import numpy as np
 import pytest
@@ -37,7 +37,7 @@ def shown_grays(video: Path) -> list[int]:
     [
         (range(5, 7), range(4, 8)),
         (range(4, 8), range(4, 8)),
-        (range(3, 5), range(0, 8)),
+        (range(3, 5), range(8)),
         (range(9, 11), range(8, 12)),
     ],
     ids=["inside", "on-the-keyframes", "over-a-keyframe", "to-the-end"],

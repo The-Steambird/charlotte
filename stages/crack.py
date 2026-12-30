@@ -91,7 +91,8 @@ def expand_6(m: np.ndarray, value: np.ndarray) -> None:
 
 
 class Stage(NamedTuple):
-    expand: Callable[[np.ndarray, np.ndarray], None]
+    # A NamedTuple evaluates its annotations, and np.ndarray here would load numpy on every start.
+    expand: Callable[..., None]
     span: int
     beam: int
     entries: tuple[int, ...]

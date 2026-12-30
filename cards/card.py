@@ -84,7 +84,7 @@ class Card:
     def shade(self, picture, draws: list):
         """Draws quads and meshes through the shaders' ports, one after another. A draw holds:
 
-        port, material         names in `cards/rasterizer/src/shaders.rs` and in the card's `materials`
+        port, material         names in `cards/rasterizer/src/shaders.rs` + the card's `materials`
         time                   the material's clock
         color, alpha, streams  what the particle or Image passes to the shader
         corners                a quad's place, as `quad` takes it

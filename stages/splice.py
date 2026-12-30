@@ -64,9 +64,7 @@ def vp9_args(number: int, pass_log: Path) -> list[str]:
     ]  # fmt: skip
 
 
-def splice_card(
-    video: Path, card: CardJob, reporter: Reporter, created: list[Path]
-) -> Path | None:
+def splice_card(video: Path, card: CardJob, reporter: Reporter, created: list[Path]) -> Path | None:
     """Returns a copy of the .ivf with the card in it, or None when the encode failed."""
     header, packets = read_ivf(video)
     section = card_section(packets, card.frames)
