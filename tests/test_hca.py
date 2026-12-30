@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import vapoursynth as vs
 
-from cards.effect import CardSound, find_effect
+from cards.card import CardSound, find_card
 from conftest import flag_value, input_files, require_filters
 from resources.keys import DecryptionKey
 from stages.hca import AUDIO_CODECS, HCA, build_cipher_table, crc16, sound_mix
@@ -259,7 +259,7 @@ def test_card_sound_changes_the_dub_only_where_it_plays(tmp_path):
     """Metatron's sound stands in for the dub, because the bundled ffmpeg can make neither an HCA
     nor a tone. A second of it is laid over the dub from 2 s on at half its strength."""
     require_filters("adelay", "amix")
-    source = find_effect("Cs_ZD_AQ703703_BCM_Boy").sound.path
+    source = find_card("Cs_ZD_AQ703703_BCM_Boy").sound.path
     names = ("dub", "short", "alone", "mixed")
     dub, short, alone, mixed = (tmp_path / f"{name}.flac" for name in names)
     _, encoder = AUDIO_CODECS["flac"]

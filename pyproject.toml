@@ -10,6 +10,7 @@ dependencies = [
     "numpy>=2.6.0",
     "orjson>=3.13.0",
     "pycryptodome>=4.8.1",
+    "rasterizer",
     "typer>=0.29.5",
     "uharfbuzz>=0.57.0",
     "urllib3>=2.8.1",
@@ -40,6 +41,9 @@ build = [
 [[tool.uv.index]]
 name = "vs-wheels"
 url = "https://jaded-encoding-thaumaturgy.github.io/vs-wheels/simple"
+
+[tool.uv.sources]
+rasterizer = { path = "cards/rasterizer" }
 
 [tool.uv]
 package = false

@@ -139,7 +139,9 @@ def build_clip(source: Path, filtered: bool, upscale: int | None, reporter: Repo
         reporter.log("info", translate("VS_FILTER_APPLYING", script="vs/default.py"))
         clip = importlib.import_module("vs.default").filter_chain(source)
     else:
-        clip = vs.core.bs.VideoSource(str(source), showprogress=False)
+        # BestSource finds a saved index by the file's path. The frames of a card section are
+        # stored under the same name on every run, and an old index makes reading them fail.
+        clip = vs.core.bs.VideoSource(str(source), showprogress=False, cachemode=0)
 
     if upscale:
         reporter.log("info", translate("UPSCALING", height=upscale))
@@ -161,6 +163,7 @@ def worker(
     queue: multiprocessing.Queue,
     stop: Event,
     card: CardJob | None,
+    section: range | None,
 ) -> None:
     leave_efficiency_mode()
     # A name card at 4K takes about 600 MB per thread. Four threads still keep well ahead of x265.
@@ -178,6 +181,8 @@ def worker(
         clip = build_clip(source, filtered, upscale, reporter)
         if card:
             clip = bake(clip, card)
+        if section:
+            clip = clip[section.start : section.stop]
     except Exception as e:
         reporter.log("warning", translate("VS_CLIP_FAILED", stem=source.stem, error=e))
         queue.put(("result", False))
@@ -241,15 +246,17 @@ def encode(
     filtered: bool,
     upscale: int | None,
     card: CardJob | None,
+    section: range | None = None,
 ) -> bool:
     """The worker runs in its own process because BestSource keeps the .ivf open for as long as
     the VapourSynth core lives, which is the whole process, and the cleanup would fail to delete it.
-    `ffmpeg_args` comes from `stages.mux.mux_args` and holds everything after the Y4M input."""
+    `ffmpeg_args` holds everything after the Y4M input. Only the frames of `section` are encoded
+    when it is given."""
     queue = multiprocessing.Queue()
     stop = multiprocessing.Event()
     process = multiprocessing.Process(
         target=worker,
-        args=(source, filtered, upscale, ffmpeg_args, queue, stop, card),
+        args=(source, filtered, upscale, ffmpeg_args, queue, stop, card, section),
     )
     process.start()
     result = relay_worker(reporter, queue, process, stop)

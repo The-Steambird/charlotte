@@ -6,9 +6,11 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import rasterizer
 import vapoursynth as vs
 
-from cards import bake, effect, geometry, shaders, textures
+from cards import bake, geometry, textures
+from cards.card import data_folder, find_card
 from cards.text import BURN_HEADER
 from conftest import require_filters
 from utils.languages import SUBTITLES_LANGUAGES
@@ -24,43 +26,42 @@ METATRON = "Cs_ZD_AQ703703_BCM_Boy"
 
 @pytest.fixture(scope="module")
 def card():
-    return effect.find_effect(STEM)
+    return find_card(STEM)
 
 
 @pytest.fixture(scope="module")
 def metatron():
-    return effect.find_effect(METATRON)
+    return find_card(METATRON)
 
 
 @pytest.mark.parametrize(
-    "x, border, expected",
+    "x, mode, expected",
     [
-        (1.0, "wrap", 20.0),
-        (1.25, "wrap", 22.5),
-        (-0.5, "wrap", 20.0),
-        (2.5, "wrap", 20.0),
+        (1.0, "repeat", 20.0),
+        (1.25, "repeat", 22.5),
+        (-0.5, "repeat", 20.0),
+        (2.5, "repeat", 20.0),
         (-0.5, "clamp", 10.0),
+        (4.0, "clamp", 30.0),
+        (0.75, "mirror", 17.5),
+        (3.25, "mirror", 27.5),
+        (-1.75, "mirror", 17.5),
     ],
 )
-def test_bilinear_reads_between_pixel_centers(x, border, expected):
-    image = np.array([[10.0, 20.0, 30.0]] * 2, np.float32)
-    assert textures.bilinear(image, np.array([x]), np.array([0.0]), border)[0] == pytest.approx(
-        expected
-    )
+def test_a_texture_is_read_between_pixel_centers_and_past_its_edges(x, mode, expected):
+    pixels = np.zeros((1, 3, 4), np.uint8)
+    pixels[..., 3] = [10, 20, 30]
+    texture = rasterizer.Texture(pixels, (mode, "clamp"), True)
+    read = texture.sample(np.array([(x + 0.5) / 3], np.float32), np.array([0.5], np.float32))
+    assert read[0, 3] * 255 == pytest.approx(expected, abs=1e-3)
 
 
-@pytest.mark.parametrize(
-    "position, mode, expected",
-    [
-        (1.3, "repeat", 0.3),
-        (1.3, "clamp", 1.0),
-        (0.3, "mirror", 0.3),
-        (1.3, "mirror", 0.7),
-        (-0.3, "mirror", 0.3),
-    ],
-)
-def test_wrapped_brings_a_coordinate_into_the_texture(position, mode, expected):
-    assert textures.wrapped(np.array([position]), mode)[0][0] == pytest.approx(expected)
+def test_a_texture_stored_column_by_column_keeps_its_channels():
+    """The smallest levels of some exported textures are stored this way."""
+    pixels = np.array([[[10, 20, 30, 40]], [[50, 60, 70, 80]]], np.uint8, order="F")
+    texture = rasterizer.Texture(pixels, ("clamp", "clamp"), True)
+    read = texture.sample(np.array([0.5, 0.5], np.float32), np.array([0.75, 0.25], np.float32))
+    assert read * 255 == pytest.approx(pixels[:, 0], abs=1e-3)
 
 
 def test_fill_covers_the_area_inside_the_rings():
@@ -68,7 +69,7 @@ def test_fill_covers_the_area_inside_the_rings():
     hole of exactly pixel 2."""
     outer = [0.25, 0.25, 4.25, 0.25, 4.25, 4.25, 0.25, 4.25]
     hole = [2, 2, 3, 2, 3, 3, 2, 3]
-    cover = geometry.fill([outer, hole], 6, 6, 1.0)
+    cover = geometry.fill_rings([outer, hole], 6, 6, 1.0)
     assert cover[2, :] == pytest.approx([0.75, 1, 0, 1, 0.25, 0])
     assert cover[0, 0] == pytest.approx(0.75 * 0.75)
     assert cover[5].sum() == 0
@@ -79,7 +80,7 @@ def test_a_quad_in_perspective_reads_the_center_where_its_diagonals_cross():
     the center of pixel (8, 8), where an affine map through its first three corners would read
     (1/3, 2/3)."""
     corners = [[0.5, 0.5], [16.5, 0.5], [4.5, 12.5], [12.5, 12.5]]
-    (y0, _, x0, _), inside, u, v = geometry.quad_coordinates(corners, (20, 20), 1.0)
+    [((y0, _, x0, _), inside, u, v, _)] = geometry.quad(corners, 1.0).layers(20, 20)
     read = np.full((*inside.shape, 2), np.nan)
     read[inside] = np.column_stack([u, v])
     assert read[8 - y0, 8 - x0] == pytest.approx([0.5, 0.5], abs=1e-6)
@@ -92,13 +93,6 @@ def test_a_sprite_keeps_its_place_in_a_turned_quad():
     assert np.array(part).tolist() == [[5, 7.5], [5, 2.5], [7.5, 7.5]]
 
 
-def test_screen_places_count_from_the_bottom_left_of_the_whole_screen():
-    inside = np.array([[False, True], [True, False]])
-    x, y = geometry.screen_places((360, 362, 640, 642), inside, 0.5)
-    assert x * 1280 == pytest.approx([641.5, 640.5])
-    assert y * 720 == pytest.approx([359.5, 358.5])
-
-
 def test_a_mesh_interpolates_its_vertex_alpha_by_points_not_coordinates():
     """The texture coordinates are listed in another order than the points, as an .obj may list
     them."""
@@ -109,9 +103,8 @@ def test_a_mesh_interpolates_its_vertex_alpha_by_points_not_coordinates():
         "face_coords": [[1, 2, 0]],
         "alphas": [0.0, 1.0, 0.0],
     }
-    [((y0, _, x0, _), inside, _, _, vertex_alpha)] = geometry.mesh_coordinates(
-        mesh, [[1, 0, 0], [0, 1, 0]], (20, 20), 1.0
-    )
+    shape = geometry.Mesh(mesh).shape([[1, 0, 0], [0, 1, 0]], 1.0)
+    [((y0, _, x0, _), inside, _, _, vertex_alpha)] = shape.layers(20, 20)
     read = np.full(inside.shape, np.nan)
     read[inside] = vertex_alpha
     assert read[0 - y0, 14 - x0] == pytest.approx(14.5 / 16)
@@ -127,7 +120,7 @@ def test_a_mesh_lies_over_itself_in_layers():
         "faces": [[0, 1, 2], [0, 2, 3], [0, 4, 5]],
         "face_coords": [[0, 1, 2], [0, 2, 3], [0, 4, 5]],
     }
-    under, over = geometry.mesh_coordinates(mesh, [[1, 0, 0], [0, 1, 0]], (8, 8), 1.0)
+    under, over = geometry.Mesh(mesh).shape([[1, 0, 0], [0, 1, 0]], 1.0).layers(8, 8)
     assert under[1].all()
     # The third triangle's long edge is neither a top nor a left one and leaves its own pixels out.
     assert np.array_equal(over[1], np.add.outer(np.arange(8), np.arange(8)) < 3)
@@ -194,13 +187,11 @@ def test_shrink_averages_by_the_area_each_pixel_covers():
     ],
 )
 def test_ring_ports_match_the_prototype(card, material, time, alpha, u, v, expected):
-    color = np.array([0.4, 0.7, 1.0], np.float32)
-    extras = {"material": card.data["materials"][material]}
-    port = shaders.dissolve_particle
+    draw = {"port": "dissolve_particle", "material": material, "time": time}
     if material.endswith("Aura02"):
-        port = shaders.uv_move_2mask_particle
-        extras["streams"] = {"texcoord1": [0.0] * 4}
-    light = port(card.textures.sample, np.array([u]), np.array([v]), time, color, alpha, **extras)
+        draw |= {"port": "uv_move_2mask_particle", "streams": {"texcoord1": [0.0] * 4}}
+    shader = card.shader(draw | {"color": [0.4, 0.7, 1.0]})
+    light = shader.run(np.array([u], np.float32), np.array([v], np.float32), alpha)
     assert light[0, :3] == pytest.approx(expected, abs=1e-4)
 
 
@@ -359,8 +350,8 @@ def drawn_over_gray(card, frame):
 @pytest.fixture(scope="module")
 def pictures(request):
     """The pinned frames of the tests in this run, drawn eight at once because one after another
-    they take over two minutes."""
-    cards = {stem: effect.find_effect(stem) for stem in CARD_PINS}
+    they take 24 seconds."""
+    cards = {stem: find_card(stem) for stem in CARD_PINS}
     with ThreadPoolExecutor(8) as pool:
         drawings = {}
         for test in request.session.items:
@@ -381,6 +372,17 @@ def test_drawn_parts_stay_within_a_level(pictures, stem, frame):
         assert picture[y, x] == pytest.approx(expected, abs=1.0)
 
 
+def test_colors_past_black_or_white_are_drawn_over_as_black_or_white():
+    """Limited range video holds such colors, and the card's light would come out too dark or too
+    bright over them."""
+    card = find_card(DOTTORE)
+    shape = (1080, 1920, 3)
+    no_text = (np.zeros(shape, np.float32), np.ones(shape, np.float32))
+    for past, held in ((-0.2, 0.0), (1.3, 1.0)):
+        drawn = card.draw(45, np.full(shape, past, np.float32), no_text)
+        assert np.array_equal(drawn, card.draw(45, np.full(shape, held, np.float32), no_text))
+
+
 def test_metatron_title_is_a_picture_in_every_language(metatron):
     """The exporter lists the title's textures by hand, and a missing one would stop the encode of
     that language only."""
@@ -393,29 +395,29 @@ def test_metatron_title_is_a_picture_in_every_language(metatron):
     for sprites in titles:
         assert set(sprites) == set(SUBTITLES_LANGUAGES)
         for name, _ in sprites.values():
-            assert (effect.folder() / "textures" / f"{name}.npz").exists()
+            assert (data_folder() / "textures" / f"{name}.npz").exists()
 
 
 @pytest.mark.parametrize("stem, digest", TEXT_DIGESTS.items())
 def test_english_text_is_the_one_scored_against_the_game(stem, digest):
-    events = effect.find_effect(stem).text.texts("EN")
+    events = find_card(stem).text.events("EN")
     assert hashlib.sha256("\n".join(events).encode()).hexdigest() == digest
 
 
-def test_both_travellers_get_the_card(card):
-    assert effect.find_effect(STEM.replace("_Boy", "_Girl")).data == card.data
+def test_both_travelers_get_the_card(card):
+    assert find_card(STEM.replace("_Boy", "_Girl")).data == card.data
 
 
-@pytest.mark.parametrize("stem", [path.stem for path in effect.folder().glob("*.json")])
+@pytest.mark.parametrize("stem", [path.stem for path in data_folder().glob("*.json")])
 def test_every_language_of_a_card_builds(stem):
     """A line names the curves it fades and slides by. One that names a curve its card's data
     lacks would stop that cutscene's encode, and nothing short of building it shows. Every card
     carries every subtitle language, because the card is drawn in whichever one --default-sub
     names."""
-    text = effect.find_effect(stem).text
+    text = find_card(stem).text
     assert set(text.data["languages"]) == set(SUBTITLES_LANGUAGES)
     for language in text.data["languages"]:
-        assert text.texts(language)
+        assert text.events(language)
 
 
 def test_bake_draws_each_card_frame_onto_its_own_video_frame(tmp_path, monkeypatch):
@@ -429,13 +431,13 @@ def test_bake_draws_each_card_frame_onto_its_own_video_frame(tmp_path, monkeypat
         def frame(self, index):
             return index
 
-    def draw(index, picture, burnt, language):
-        assert burnt == index
+    def draw(index, picture, burned, language):
+        assert burned == index
         assert language == "JP"
         return np.full_like(picture, (index + 1) / 100)
 
     card = SimpleNamespace(first=5, frames=[[]] * 40, draw=draw, script=lambda language: "")
-    monkeypatch.setattr(bake, "find_effect", lambda stem: card)
+    monkeypatch.setattr(bake, "find_card", lambda stem: card)
     monkeypatch.setattr(bake, "Burns", StubBurns)
     video = vs.core.std.BlankClip(
         format=vs.YUV420P10, width=16, height=16, length=50, color=[940, 512, 512]

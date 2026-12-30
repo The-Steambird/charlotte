@@ -258,4 +258,4 @@ CLAUDE.md
 # Include
 !/locales/*.json
 !/capture/secrets/*.json
-!/cards/effects/*.json
+!/cards/data/*.json

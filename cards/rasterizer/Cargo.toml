@@ -1,0 +1,17 @@
+[package]
+name = "rasterizer"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+num-traits = "0.2"
+numpy = "0.30"
+pyo3 = "0.30"
+
+[profile.release]
+codegen-units = 1
+lto = true

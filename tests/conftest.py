@@ -63,19 +63,27 @@ def forbid_call(*args, **kwargs):
     pytest.fail("Must not be called on this code path")
 
 
-def require_filters(*names: str) -> None:
-    """Skips a test that runs the bundled ffmpeg when it is missing or lacks one of the filters."""
+def require_in_ffmpeg(listing: str, names: tuple[str, ...]) -> None:
     if not utils.ffmpeg.ffmpeg_path().exists():
         pytest.skip("bundled ffmpeg.exe is not present")
-    filters = subprocess.run(
-        [str(utils.ffmpeg.ffmpeg_path()), "-hide_banner", "-filters"],
+    listed = subprocess.run(
+        [str(utils.ffmpeg.ffmpeg_path()), "-hide_banner", listing],
         capture_output=True,
         text=True,
         check=True,
     ).stdout
     for name in names:
-        if f" {name} " not in filters:
-            pytest.skip(f"bundled ffmpeg was built without the {name} filter")
+        if f" {name} " not in listed:
+            pytest.skip(f"bundled ffmpeg was built without {name}")
+
+
+def require_filters(*names: str) -> None:
+    """Skips a test that runs the bundled ffmpeg when it is missing or lacks one of the filters."""
+    require_in_ffmpeg("-filters", names)
+
+
+def require_encoders(*names: str) -> None:
+    require_in_ffmpeg("-encoders", names)
 
 
 @pytest.fixture

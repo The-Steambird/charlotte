@@ -7,7 +7,7 @@ from functools import partial
 lazy from pathlib import Path
 
 from cards.bake import CardJob
-from cards.effect import CardSound, find_effect
+from cards.card import CardSound, find_card
 from resources.keys import DecryptionKey, Keys, find_video_version, video_key_from
 from resources.subtitles import local_subtitle_path
 from stages.ass import ASS, game_font
@@ -15,6 +15,7 @@ from stages.crack import Recovery, crack_key
 from stages.encode import encode, encode_args, subtitle_filter
 from stages.hca import AUDIO_CODECS, HCA
 from stages.mux import mux, mux_args, subset_fonts, track_code
+from stages.splice import splice_card
 from stages.usm import USM, video_nonce
 from utils.errors import Cancelled, CharlotteError, Skipped
 from utils.languages import SUBTITLES_LANGUAGES
@@ -95,7 +96,7 @@ def process_subtitles(stem: str, folder: Path) -> list[Path]:
 def card_job(stem: str, opts: Options, folder: Path) -> CardJob | None:
     """The name card to draw into a cutscene, in the --default-sub language. Its text is sized
     and placed for the game font, and in a fallback font it would sit wrong against the emblem."""
-    card = find_effect(stem)
+    card = find_card(stem)
     if card is None:
         return None
     language = opts.default_subtitle
@@ -105,7 +106,8 @@ def card_job(stem: str, opts: Options, folder: Path) -> CardJob | None:
         log.warning(translate("EFFECT_CARD_NO_FONT", stem=stem, font=font_file))
         return None
     log.info(translate("EFFECT_CARD_DRAWING", stem=stem))
-    return CardJob(stem, language, fonts[font_file].parent, folder, card.sound)
+    frames = range(card.first, card.first + len(card.frames))
+    return CardJob(stem, language, fonts[font_file].parent, folder, card.sound, frames)
 
 
 def encode_video(
@@ -119,20 +121,20 @@ def encode_video(
     reporter: Reporter,
 ) -> bool:
     stem = video.stem
-    burnt_subtitle = None
+    burned_subtitle = None
     if opts.hard_sub:
         by_language = {track_code(path): path for path in subtitle_files}
-        burnt_subtitle = by_language.get(opts.default_subtitle)
-        if burnt_subtitle is None:
+        burned_subtitle = by_language.get(opts.default_subtitle)
+        if burned_subtitle is None:
             log.warning(translate("HARD_SUB_MISSING", language=opts.default_subtitle, stem=stem))
         else:
-            log.info(translate("HARD_SUB_BURNING", name=burnt_subtitle.name))
+            log.info(translate("HARD_SUB_BURNING", name=burned_subtitle.name))
 
-    if not (opts.vapoursynth or opts.upscale or burnt_subtitle or card):
+    if not (opts.vapoursynth or opts.upscale or burned_subtitle):
         return False
 
-    video_filter = subtitle_filter(burnt_subtitle, opts.fonts) if burnt_subtitle else None
-    soft_subtitles = [] if burnt_subtitle else subtitle_files
+    video_filter = subtitle_filter(burned_subtitle, opts.fonts) if burned_subtitle else None
+    soft_subtitles = [] if burned_subtitle else subtitle_files
     codec_args = encode_args(opts.crf, opts.preset, opts.x265_params, video_filter)
     ffmpeg_args = mux_args(
         partial_mkv,
@@ -143,7 +145,7 @@ def encode_video(
         default_audio=opts.default_audio,
         default_subtitle=opts.default_subtitle,
     )
-    # A cutscene with a card re-encodes anyway, and it gets the filter whether or not -vs asked.
+    # The filter's clip has 10 bits. Drawing at 8 bits can cause banding.
     filtered = opts.vapoursynth or card is not None
     if encode(video, reporter, ffmpeg_args, filtered=filtered, upscale=opts.upscale, card=card):
         return True
@@ -235,11 +237,14 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
             video, partial_mkv, audio_files, subtitle_files, font_subsets, card, opts, reporter
         )
         if not encoded:
-            if sound:
+            spliced = splice_card(video, card, reporter, created) if card else None
+            if card and spliced is None:
+                log.warning(translate("ENCODE_FALLBACK", stem=stem))
+            if sound and spliced is None:
                 # The lossless copy has no card, and its dubs should not play the card's sound.
                 convert_audio(sound=None)
             mux(
-                video,
+                spliced or video,
                 partial_mkv,
                 audio_files,
                 subtitle_files,

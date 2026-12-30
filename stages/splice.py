@@ -1,0 +1,102 @@
+import struct
+
+from typing import NamedTuple
+lazy from pathlib import Path
+
+from stages.encode import encode
+lazy from cards.bake import CardJob
+lazy from utils.reporter import Reporter
+
+
+IVF_HEADER_SIZE = 32
+PACKET_HEADER = struct.Struct("<IQ")
+
+
+class Packet(NamedTuple):
+    time: int
+    data: bytes
+
+    @property
+    def is_keyframe(self) -> bool:
+        # A VP9 frame starts with 4 bits of marker and profile. The next bit is set when it only
+        # repeats an earlier frame, and the one after it is 0 on a keyframe.
+        return self.data[0] & 0b1100 == 0
+
+
+def read_ivf(path: Path) -> tuple[bytes, list[Packet]]:
+    raw = path.read_bytes()
+    packets = []
+    at = IVF_HEADER_SIZE
+    while at < len(raw):
+        size, time = PACKET_HEADER.unpack_from(raw, at)
+        at += PACKET_HEADER.size
+        packets.append(Packet(time, raw[at : at + size]))
+        at += size
+    return raw[:IVF_HEADER_SIZE], packets
+
+
+def card_section(packets: list[Packet], card_frames: range) -> range:
+    """Decoding can only start at a keyframe. The section therefore runs from the last keyframe
+    before the card to the first one after it."""
+    keyframes = [index for index, packet in enumerate(packets) if packet.is_keyframe]
+    start = max(index for index in keyframes if index <= card_frames.start)
+    after = (index for index in keyframes if index >= card_frames.stop)
+    return range(start, next(after, len(packets)))
+
+
+def vp9_args(number: int, pass_log: Path) -> list[str]:
+    return [
+        # The first pass writes no video, and ffmpeg would warn that its output is empty.
+        "-v", "level+error",
+        # The Y4M input is untagged, and -colorspace would make ffmpeg convert it.
+        "-vf", "setparams=colorspace=smpte170m:range=tv",
+        "-c:v", "libvpx-vp9",
+        "-crf", "16",
+        "-b:v", "0",
+        "-g", "60",
+        "-deadline", "good",
+        "-cpu-used", "1",
+        "-row-mt", "1",
+        "-tile-columns", "2",
+        "-threads", "8",
+        "-pass", str(number),
+        "-passlogfile", str(pass_log),
+    ]  # fmt: skip
+
+
+def splice_card(
+    video: Path, card: CardJob, reporter: Reporter, created: list[Path]
+) -> Path | None:
+    """Returns a copy of the .ivf with the card in it, or None when the encode failed."""
+    header, packets = read_ivf(video)
+    section = card_section(packets, card.frames)
+    pass_log = video.with_name(f"{video.stem}_section")
+    drawn_file = video.with_name(f"{video.stem}_section.y4m")
+    section_file = video.with_name(f"{video.stem}_section.ivf")
+    spliced_file = video.with_name(f"{video.stem}_card.ivf")
+    # ffmpeg adds the number of the stream to the log's name.
+    log_file = video.with_name(f"{pass_log.name}-0.log")
+    created += [log_file, drawn_file, section_file, spliced_file]
+
+    # Both passes read stored frames, because drawing the card takes far longer than encoding it.
+    store = ["-c:v", "rawvideo", "-f", "yuv4mpegpipe", str(drawn_file)]
+    if not encode(video, reporter, store, filtered=False, upscale=None, card=card, section=section):
+        return None
+
+    outputs = (["-f", "null", "-"], ["-f", "ivf", str(section_file)])
+    for number, output in enumerate(outputs, start=1):
+        args = [*vp9_args(number, pass_log), *output]
+        if not encode(drawn_file, reporter, args, filtered=False, upscale=None, card=None):
+            return None
+
+    drawn_file.unlink()
+
+    _, drawn = read_ivf(section_file)
+    data = [packet.data for packet in packets]
+    data[section.start : section.stop] = [packet.data for packet in drawn]
+    with open(spliced_file, "wb") as out:
+        out.write(header)
+        for old, new in zip(packets, data, strict=True):
+            out.write(PACKET_HEADER.pack(len(new), old.time))
+            out.write(new)
+    return spliced_file

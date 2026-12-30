@@ -89,6 +89,6 @@ def test_html_tags_converted_to_ass_overrides(tmp_path):
     assert r"{\b1}bold{\b0}" in content
     assert r"{\i1}it{\i0}" in content
     assert r"{\u1}ul{\u0}" in content
-    assert r"{\c&HC3B2A1&}red" in content  # ASS colours are BGR
+    assert r"{\c&HC3B2A1&}red" in content  # ASS colors are BGR
     assert r"{\c&H0F0E0D&}unquoted" in content
     assert "<" not in content.split("[Events]")[1]

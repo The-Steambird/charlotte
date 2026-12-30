@@ -16,9 +16,9 @@ a = Analysis(
         ("vs/*.py", "vs"),
         ("vs/ArtCNN*", "vs"),
         ("locales/*.json", "locales"),
-        ("cards/effects/*.json", "cards/effects"),
-        ("cards/effects/textures/*.npz", "cards/effects/textures"),
-        ("cards/effects/sounds/*.flac", "cards/effects/sounds"),
+        ("cards/data/*.json", "cards/data"),
+        ("cards/data/textures/*.npz", "cards/data/textures"),
+        ("cards/data/sounds/*.flac", "cards/data/sounds"),
         ("capture/secrets/*", "capture/secrets"),
         *collect_data_files(
             "vapoursynth",

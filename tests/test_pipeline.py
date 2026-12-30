@@ -13,7 +13,7 @@ import pipeline
 import resources.keys
 
 from cards.bake import CardJob
-from cards.effect import CardSound
+from cards.card import CardSound
 from conftest import FakeReporter, chunk, flag_value, forbid_call, input_files, video_header
 from pipeline import (
     Options,
@@ -97,7 +97,9 @@ def stub_stages(monkeypatch):
     """Every stage after demux is stubbed. The font subsetting still runs but gets no fonts.
     That leaves one audio track and EN plus JP subtitles on disk. The encode writes its .part
     whether or not it reports `ok`, the way a failing ffmpeg does."""
-    calls = SimpleNamespace(ok=True, sounds=[], encode=None, mux=None, mux_error=None)
+    calls = SimpleNamespace(
+        ok=True, sounds=[], encode=None, spliced_card=None, mux=None, mux_error=None
+    )
 
     def audio(hca_files, audio_files, *args, **kwargs):
         calls.sounds.append(kwargs["sound"])
@@ -116,8 +118,12 @@ def stub_stages(monkeypatch):
         Path(ffmpeg_args[-1]).write_bytes(b"hevc" if calls.ok else b"trunc")
         return calls.ok
 
+    def splice_card(video, card, reporter, created):
+        calls.spliced_card = card
+        return video.with_name("Cs_Test_card.ivf") if calls.ok else None
+
     def mux(video, output_file, audio_files, subtitle_files, **kwargs):
-        calls.mux = kwargs | {"subtitle_files": subtitle_files}
+        calls.mux = kwargs | {"video": video, "subtitle_files": subtitle_files}
         output_file.write_bytes(b"mkv")
         if calls.mux_error:
             raise calls.mux_error
@@ -125,6 +131,7 @@ def stub_stages(monkeypatch):
     monkeypatch.setattr(pipeline, "process_audio", audio)
     monkeypatch.setattr(pipeline, "process_subtitles", subtitles)
     monkeypatch.setattr(pipeline, "encode", encode)
+    monkeypatch.setattr(pipeline, "splice_card", splice_card)
     monkeypatch.setattr(pipeline, "mux", mux)
     return calls
 
@@ -431,13 +438,14 @@ def test_upscale_alone_encodes_without_the_filter(stub_stages, tmp_path, reporte
 @pytest.fixture
 def effect_card(monkeypatch):
     """The subsetter cannot open these fonts, because they are names only."""
-    card = SimpleNamespace(sound=CardSound(Path("Sound.flac"), 110.129, 0.74))
-    monkeypatch.setattr(pipeline, "find_effect", lambda stem: card if stem == "Cs_Test" else None)
+    sound = CardSound(Path("Sound.flac"), 110.129, 0.74)
+    card = SimpleNamespace(first=20, frames=[[]] * 10, sound=sound)
+    monkeypatch.setattr(pipeline, "find_card", lambda stem: card if stem == "Cs_Test" else None)
     monkeypatch.setattr(pipeline, "subset_fonts", lambda *args: [])
     return card
 
 
-def test_effect_cards_encode_the_card_in_the_default_subtitle_language(
+def test_a_card_alone_is_spliced_into_the_lossless_video(
     stub_stages, effect_card, tmp_path, reporter
 ):
     font = tmp_path / "font" / "zh-cn.ttf"
@@ -446,12 +454,11 @@ def test_effect_cards_encode_the_card_in_the_default_subtitle_language(
     process_usm(usm_file, opts, keys, reporter)
 
     subs = tmp_path / "out" / "Cs_Test" / "subs"
-    expected = CardJob("Cs_Test", "EN", font.parent, subs, effect_card.sound)
-    assert stub_stages.encode["card"] == expected
+    expected = CardJob("Cs_Test", "EN", font.parent, subs, effect_card.sound, range(20, 30))
+    assert stub_stages.spliced_card == expected
     assert stub_stages.sounds == [effect_card.sound]
-    assert stub_stages.encode["filtered"] is True
-    assert "-vf" not in stub_stages.encode["ffmpeg_args"]
-    assert stub_stages.mux is None
+    assert stub_stages.encode is None
+    assert stub_stages.mux["video"].name == "Cs_Test_card.ivf"
 
 
 def test_effect_cards_and_hard_sub_share_one_encode(stub_stages, effect_card, tmp_path, reporter):
@@ -461,7 +468,10 @@ def test_effect_cards_and_hard_sub_share_one_encode(stub_stages, effect_card, tm
     process_usm(usm_file, opts, keys, reporter)
 
     assert stub_stages.encode["card"].language == "EN"
+    assert stub_stages.encode["filtered"] is True
     assert "Cs_Test_EN.ass" in flag_value(stub_stages.encode["ffmpeg_args"], "-vf")
+    assert stub_stages.spliced_card is None
+    assert stub_stages.mux is None
 
 
 def test_effect_card_is_not_drawn_without_its_font(
@@ -470,6 +480,7 @@ def test_effect_card_is_not_drawn_without_its_font(
     """With nothing else asking for an encode, the cutscene stays lossless and its
     dubs do not get the card's sound."""
     monkeypatch.setattr(pipeline, "encode", forbid_call)
+    monkeypatch.setattr(pipeline, "splice_card", forbid_call)
     usm_file, opts, keys = make_run(tmp_path, effect_cards=True, fonts=[tmp_path / "ja-jp.ttf"])
 
     process_usm(usm_file, opts, keys, reporter)
@@ -479,7 +490,7 @@ def test_effect_card_is_not_drawn_without_its_font(
     assert stub_stages.mux is not None
 
 
-def test_failed_card_encode_takes_the_card_sound_out_again(
+def test_failed_card_splice_takes_the_card_sound_out_again(
     stub_stages, effect_card, tmp_path, reporter
 ):
     """The lossless copy shows no card, and the dubs already hold its sound by then."""
@@ -490,7 +501,7 @@ def test_failed_card_encode_takes_the_card_sound_out_again(
     process_usm(usm_file, opts, keys, reporter)
 
     assert stub_stages.sounds == [effect_card.sound, None]
-    assert stub_stages.mux is not None
+    assert stub_stages.mux["video"].name == "Cs_Test.ivf"
 
 
 def test_failed_encode_falls_back_to_soft_subtitles(stub_stages, tmp_path, reporter):

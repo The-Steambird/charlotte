@@ -47,6 +47,7 @@ dependencies = [
     { name = "numpy" },
     { name = "orjson" },
     { name = "pycryptodome" },
+    { name = "rasterizer" },
     { name = "typer" },
     { name = "uharfbuzz" },
     { name = "urllib3" },
@@ -79,6 +80,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.6.0" },
     { name = "orjson", specifier = ">=3.13.0" },
     { name = "pycryptodome", specifier = ">=4.8.1" },
+    { name = "rasterizer", directory = "cards/rasterizer" },
     { name = "typer", specifier = ">=0.29.5" },
     { name = "uharfbuzz", specifier = ">=0.57.0" },
     { name = "urllib3", specifier = ">=2.8.1" },
@@ -564,6 +566,17 @@ sdist = { url = "https://files.pythonhosted.org/packages/85/9f/01a1a99704853cb63
 wheels = [
     { url = "https://files.pythonhosted.org/packages/de/3d/8161f7711c017e01ac9f008dfddd9410dff3674334c233bde66e7ba65bbf/pywin32_ctypes-0.2.3-py3-none-any.whl", hash = "sha256:8a1513379d709975552d202d942d9837758905c8d01eb82b8bcc30918929e7b8", size = 30756, upload-time = "2024-08-14T10:15:33.187Z" },
 ]
+
+[[package]]
+name = "rasterizer"
+version = "1.0.0"
+source = { directory = "cards/rasterizer" }
+dependencies = [
+    { name = "numpy" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "numpy", specifier = ">=2.6.0" }]
 
 [[package]]
 name = "requirements-parser"

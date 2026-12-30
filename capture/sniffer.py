@@ -27,7 +27,7 @@ class Command:
 
 class Kcp:
     """Segment header is 24 bytes + token after `conv` + 4 unknown bytes before the data.
-    Only segments with `cmd` 81 carry data, others are acknowledgements and window probes.
+    Only segments with `cmd` 81 carry data, others are acknowledgments and window probes.
     Repeated segments are dropped by sequence number."""
 
     def __init__(self, conv: int):

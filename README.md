@@ -145,10 +145,10 @@ charlotte-cli --help
 | Option   | `--key [KEY]`            | `-k`      | Decryption key for a single file. Use `audioKey:aesKey` format for a 7.1+ file.                                                |
 | Option   | `--vapoursynth`          | `-vs`     | Apply the VapourSynth filter preset in `vs/default.py`.                                                                        |
 | Option   | `--hard-sub`             | `-hs`     | Burn the default subtitle language into the video with x265 and skip softsub muxing.                                           |
-| Option   | `--effect-cards`         | `-ec`     | Draw the animated name card into the cutscenes that have one, in the default subtitle language. Those also get `-vs`.          |
+| Option   | `--effect-cards`         | `-ec`     | Draw the animated name card into the cutscenes that have one, in the default subtitle language. Re-encodes only that part.     |
 | Option   | `--upscale [HEIGHT]`     | `-up`     | Upscale the video to `1440` or `2160` with ArtCNN R8F64 and re-encode it with x265. Needs a GPU with DirectX 12 support.                     |
-| Option   | `--crf [VALUE]`          | `-crf`    | x265 CRF value for re-encoded output, i.e. `-vs`, `-hs`, `-ec` or `-up` (default: `13`).                                       |
-| Option   | `--preset [PRESET]`      | `-preset` | x265 preset for re-encoded output, i.e. `-vs`, `-hs`, `-ec` or `-up` (default: `slow`).                                        |
+| Option   | `--crf [VALUE]`          | `-crf`    | x265 CRF value for re-encoded output, i.e. `-vs`, `-hs` or `-up` (default: `13`).                                              |
+| Option   | `--preset [PRESET]`      | `-preset` | x265 preset for re-encoded output, i.e. `-vs`, `-hs` or `-up` (default: `slow`).                                               |
 | Option   | `--x265-params [PARAMS]` | `-x265`   | Custom x265 params (colon-separated). Overrides the built-in defaults below.                                                   |
 | Option   | `--probe`                | `-p`      | Only report what is available for each file (decryption key, local subtitles).                                                 |
 | Option   | `--crack`                | `-c`      | Recover key from USM file and report it, without demuxing or converting.                                                       |
@@ -159,7 +159,7 @@ charlotte-cli --help
 
 ### Encoding defaults
 
-When `-vs`, `-hs`, `-ec` or `-up` is used, the following x265 params are applied automatically
+When `-vs`, `-hs` or `-up` is used, the following x265 params are applied automatically
 unless `--x265-params` is set:
 
 ```
@@ -180,6 +180,7 @@ have strong video encoding knowledge.
 
 - Python 3.15 or higher
 - [uv](https://github.com/astral-sh/uv)
+- [Rust](https://rustup.rs) with the Visual Studio C++ build tools its installer asks for
 - `ffmpeg.exe` (details below)
 
 Install dependencies:

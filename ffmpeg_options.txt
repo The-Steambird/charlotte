@@ -7,12 +7,13 @@
 --enable-w32threads
 --enable-demuxer=hca,yuv4mpegpipe,ivf,matroska,flac,ass
 --enable-parser=vp9,opus
---enable-muxer=matroska,flac,rawvideo
+--enable-muxer=matroska,flac,rawvideo,ivf,yuv4mpegpipe,null
 --enable-decoder=hca,rawvideo,flac
---enable-encoder=flac,libx265,libopus,rawvideo
+--enable-encoder=flac,libx265,libvpx_vp9,libopus,rawvideo
 --enable-protocol=file,pipe
---enable-filter=aresample,scale,ass,adelay,amix
+--enable-filter=aresample,scale,ass,adelay,amix,setparams
 --enable-libx265
+--enable-libvpx
 --enable-libopus
 --enable-libass
 --enable-gpl

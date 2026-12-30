@@ -60,17 +60,17 @@ def evaluate(keys: list, t: float) -> float:
     )
 
 
-def turn(degrees: float) -> np.ndarray:
+def rotation(degrees: float) -> np.ndarray:
     """A turn counter-clockwise on screen, where y points down."""
     c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
     return np.array([[c, s], [-s, c]])
 
 
-def split(matrix: np.ndarray) -> tuple[float, float, float, float]:
+def decompose(matrix: np.ndarray) -> tuple[float, float, float, float]:
     """The \\frz, x scale, y scale and \\fax that make up a 2x2 map. libass shears, then scales,
     then turns."""
     angle = np.degrees(np.arctan2(-matrix[1, 0], matrix[0, 0]))
-    upper = turn(-angle) @ matrix
+    upper = rotation(-angle) @ matrix
     return angle, upper[0, 0], upper[1, 1], upper[0, 1] / upper[0, 0]
 
 
@@ -79,7 +79,7 @@ def text_shape(line: dict, flat: np.ndarray) -> tuple[float, float, float, float
     if line["italic"]:
         # Unity slants a font that has no italic face by FreeType's 0.2126. libass's \i1 leans 0.34.
         shear += 0.2126
-    return split(flat @ np.array([[1.0, -shear], [0.0, 1.0]]))
+    return decompose(flat @ np.array([[1.0, -shear], [0.0, 1.0]]))
 
 
 def text_tags(line: dict, across: float, down: float, lean: float, blur: float) -> str:
@@ -112,7 +112,7 @@ def tilt_tags(frx: float, fry: float) -> str:
     return ""
 
 
-def transparency(alpha: float) -> str:
+def ass_alpha(alpha: float) -> str:
     return f"&H{round(255 * (1 - alpha)):02X}&"
 
 
@@ -123,14 +123,14 @@ def boundary_ms(frame: int) -> int:
     return round((frame - 0.5) / FPS * 100) * 10
 
 
-def stamp(frame: int) -> str:
+def timestamp(frame: int) -> str:
     minutes, centiseconds = divmod(boundary_ms(frame) // 10, 6000)
     hours, minutes = divmod(minutes, 60)
     return f"{hours}:{minutes:02}:{centiseconds // 100:02}.{centiseconds % 100:02}"
 
 
 def event(layer: int, start: int, end: int, text: str) -> str:
-    return f"Dialogue: {layer},{stamp(start)},{stamp(end)},Card,,0,0,0,,{text}"
+    return f"Dialogue: {layer},{timestamp(start)},{timestamp(end)},Card,,0,0,0,,{text}"
 
 
 class TextCopy(NamedTuple):
@@ -151,11 +151,11 @@ def text_copies(effects: dict) -> list[TextCopy]:
     dx, dy = outline["distance"]
     sx, sy = shadow["distance"]
     around = [(dx, dy), (dx, -dy), (-dx, dy), (-dx, -dy)]
-    shade = (shadow["colour"], shadow["alpha"], 0)
+    shade = (shadow["color"], shadow["alpha"], 0)
     return [
         *(TextCopy(x + sx, y + sy, *shade, outlined=True) for x, y in around),
         TextCopy(sx, sy, *shade, outlined=False),
-        *(TextCopy(x, y, outline["colour"], 1.0, 1, outlined=True) for x, y in around),
+        *(TextCopy(x, y, outline["color"], 1.0, 1, outlined=True) for x, y in around),
         TextCopy(0, 0, "&HFFFFFF&", 1.0, 2, outlined=False),
     ]
 
@@ -243,7 +243,7 @@ class CardText:
         tags = (
             rf"\an5\pos({x - ink_x:.3f},{y - ink_y:.3f}){tilt}"
             + text_tags(line, across * line["widen"], down, lean, self.data["text_blur"])
-            + rf"\1c{color}\1a{transparency(alpha)}"
+            + rf"\1c{color}\1a{ass_alpha(alpha)}"
         )
         text = line["text"]
         # A card that namecards is still fitting has no gaps yet.
@@ -253,7 +253,7 @@ class CardText:
             text = spaced(text, line["spacing"], down / line["widen"])
         return f"{{{tags}}}{text}"
 
-    def text(self, index: int, line: dict) -> list[str]:
+    def line_events(self, index: int, line: dict) -> list[str]:
         copies = text_copies(self.effects[line["effects"]])
         rest_x, rest_y = line["rest"]
         rest = text_shape(line, self.placement.frame(rest_x, rest_y)[3])
@@ -272,8 +272,8 @@ class CardText:
                 out.append(event(10 + 3 * index + copy.layer, start, end, body))
         return out
 
-    def texts(self, language: str) -> list[str]:
+    def events(self, language: str) -> list[str]:
         out = []
         for index, line in enumerate(self.data["languages"][language]):
-            out += self.text(index, line)
+            out += self.line_events(index, line)
         return out

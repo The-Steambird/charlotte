@@ -8,7 +8,7 @@ from resources.keys import KEY_MASK, DecryptionKey
 from utils.errors import CharlotteError
 from utils.ffmpeg import run_ffmpeg
 from utils.strings import translate
-lazy from cards.effect import CardSound
+lazy from cards.card import CardSound
 
 
 AUDIO_CODECS = {
