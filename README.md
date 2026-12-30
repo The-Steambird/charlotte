@@ -43,20 +43,27 @@ VapourSynth filtering improves picture quality:
 
 ## Features
 
-- Graphical User Interface
+**Video**
+
 - Losslessly decrypt `.usm` into `.mkv` video
+- Animated name cards recreated from the game for the cutscenes that have one
+- Optional VapourSynth filtering, and upscaling to 1440p or 4K with ArtCNN
+
+**Audio and subtitles**
+
 - EN, CN, JP, KR audio tracks + softsub in 15 languages
-- Near perfect official subtitle styling
-- Key crack for USM files without a key (up to 7.0)
-- Packet capturing to get keys
-- Subtitles fetched from Dimbreath automatically
-- Font subsetting using only necessary text characters (a few hundred KBs per file)
+- Near perfect official subtitle styling, embedding only the font characters each file needs (a few
+  hundred KBs)
+
+**Keys**
+
 - Automatically fetches new video keys
-- Automatically fetches fonts from the game directory
-- VapourSynth pipeline for post-processing quality improvements
-- Bundled lightweight custom FFmpeg build at only ~21MB
-- Built-in self updater
-- Multi-language support
+- Gets missing keys by cracking the USM file (up to 7.0) or capturing the game's network packets
+
+**App**
+
+- Graphical User Interface in 8 languages with a built-in updater
+- Automatically fetches subtitles from Dimbreath and fonts from the game directory
 
 ## Getting started
 
@@ -229,6 +236,7 @@ uv run --no-dev --exact pyinstaller charlotte.spec
 - [UsmDiviner](https://github.com/Senkin219/UsmDiviner) for inspiring me with the key guessing
   algorithm
 - [Dimbreath](https://gitlab.com/Dimbreath/animegamedata2) for subtitles
+- [ArtCNN](https://github.com/Artoriuz/ArtCNN) for the upscaling model
 
 ## Contributing
 
