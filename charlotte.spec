@@ -30,6 +30,10 @@ a = Analysis(
                 "vspipe.exe",
                 "vsvfw.dll",
                 "plugins/avscompat.dll",
+                # VapourSynth loads the plain build of a plugin when its CPU variants are missing.
+                "plugins/vszip/vszip.*.dll",
+                "plugins/zsmooth/zsmooth.*.dll",
+                "plugins/vszip/nnedi3_weights.bin",
             ],
         ),
     ],
