@@ -36,9 +36,7 @@ jobs:
         run: uv sync --no-dev
 
       - name: Download custom ffmpeg
-        run: gh release download tools --pattern ffmpeg.exe --repo ${{ github.repository }}
-        env:
-          GH_TOKEN: ${{ github.token }}
+        uses: ./.github/actions/download-ffmpeg
 
       # The smoke test never runs ffmpeg and would let a release ship with one that cannot convert.
       - name: Check ffmpeg
@@ -52,7 +50,7 @@ jobs:
           foreach ($part in $needed.Keys) {
             $help = ./ffmpeg.exe -hide_banner -h $part 2>&1 | Out-String
             if (-not $help.Contains($needed[$part])) {
-              Write-Host "::error::ffmpeg.exe lacks '$($needed[$part])'. Upload the current build to the tools release and re-run."
+              Write-Host "::error::ffmpeg.exe lacks '$($needed[$part])'. Publish the current build as a new ffmpeg release, set its tag in .github/actions/download-ffmpeg/action.yml, move the version tag onto that commit and re-run."
               exit 1
             }
           }

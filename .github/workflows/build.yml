@@ -9,6 +9,7 @@ on:
       - pyproject.toml
       - uv.lock
       - .github/workflows/build.yml
+      - .github/actions/**
   pull_request:
     paths:
       - cards/rasterizer/**
@@ -17,6 +18,7 @@ on:
       - pyproject.toml
       - uv.lock
       - .github/workflows/build.yml
+      - .github/actions/**
   workflow_dispatch:
 
 concurrency:
@@ -41,9 +43,7 @@ jobs:
         run: uv sync --no-dev
 
       - name: Download custom ffmpeg
-        run: gh release download tools --pattern ffmpeg.exe --repo ${{ github.repository }}
-        env:
-          GH_TOKEN: ${{ github.token }}
+        uses: ./.github/actions/download-ffmpeg
 
       - name: Build with PyInstaller
         run: uv run --no-dev pyinstaller charlotte.spec

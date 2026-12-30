@@ -22,8 +22,8 @@ For flag options, refer to the [Options](cli.md#options) section.
 ## Custom FFmpeg Build
 
 The bundled `ffmpeg.exe` is a lightweight custom build. Setting this up takes time (a few hours),
-especially on the very first run. If you wish to avoid that, you can get my prebuilt
-from [here](https://github.com/The-Steambird/charlotte/releases/tag/tools).
+especially on the very first run. If you wish to avoid that, you can get my newest
+prebuilt from [here](https://github.com/The-Steambird/charlotte/releases?q=prerelease%3Atrue).
 
 If you're paranoid about running random executables by strangers (me), use the full official build
 from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/#release-builds), which is much bigger.

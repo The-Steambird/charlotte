@@ -1,0 +1,12 @@
+name: Download custom ffmpeg
+description: Puts the custom ffmpeg.exe in the repo root.
+
+runs:
+  using: composite
+  steps:
+    # Every ffmpeg build gets its own release as a published one is immutable.
+    - name: Download ffmpeg.exe
+      shell: pwsh
+      run: gh release download ffmpeg-2026.12.30 --pattern ffmpeg.exe --repo ${{ github.repository }}
+      env:
+        GH_TOKEN: ${{ github.token }}
