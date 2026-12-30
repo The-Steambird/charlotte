@@ -21,6 +21,18 @@ lazy from cards.bake import CardJob, bake
 
 DEFAULT_CRF = 13.0
 DEFAULT_PRESET = "slow"
+X265_PRESETS = [
+    "ultrafast",
+    "superfast",
+    "veryfast",
+    "faster",
+    "fast",
+    "medium",
+    "slow",
+    "slower",
+    "veryslow",
+    "placebo",
+]
 X265_COLOR_TAGS = "colorprim=bt709:transfer=bt709:colormatrix=smpte170m"
 
 

@@ -12,7 +12,7 @@ from pipeline import Options, crack_all, probe_all, process_all
 from resources.fonts import fetch_fonts
 from resources.keys import Keys
 from resources.subtitles import sync_subtitles
-from stages.encode import DEFAULT_CRF, DEFAULT_PRESET
+from stages.encode import DEFAULT_CRF, DEFAULT_PRESET, X265_PRESETS
 from stages.hca import AUDIO_CODECS
 from utils.elevation import is_admin, relaunch_as_admin
 from utils.errors import CharlotteError
@@ -155,11 +155,16 @@ def run(
     ] = None,
     crf: Annotated[
         float,
-        typer.Option("--crf", "-crf", help=translate("HELP_CRF")),
+        typer.Option("--crf", "-crf", min=0, max=51, help=translate("HELP_CRF")),
     ] = DEFAULT_CRF,
     preset: Annotated[
         str,
-        typer.Option("--preset", "-preset", help=translate("HELP_PRESET")),
+        choice_option(
+            "--preset",
+            "-preset",
+            help=translate("HELP_PRESET"),
+            choices=X265_PRESETS,
+        ),
     ] = DEFAULT_PRESET,
     x265_params: Annotated[
         str | None,

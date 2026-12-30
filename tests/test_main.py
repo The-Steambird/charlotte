@@ -203,6 +203,16 @@ def test_key_requires_single_input(pipeline_stub, tmp_path):
     assert runner.invoke(main.app, args).exit_code == 1
 
 
+@pytest.mark.parametrize("flag, value", [("--crf", "-5"), ("--crf", "52"), ("--preset", "meduim")])
+def test_values_x265_refuses_stop_the_run(pipeline_stub, tmp_path, flag, value):
+    """x265 would only refuse them after the demux, and the file would then come out without its
+    re-encode."""
+    usm = make_usm(tmp_path)
+    args = [str(usm), "-o", str(tmp_path / "out"), flag, value]
+    assert runner.invoke(main.app, args).exit_code == 2
+    assert pipeline_stub.files == []
+
+
 def test_choice_flags_normalized_into_options(pipeline_stub, tmp_path):
     usm = make_usm(tmp_path)
     args = [
