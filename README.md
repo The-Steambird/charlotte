@@ -54,7 +54,7 @@ VapourSynth filtering improves picture quality:
 - Automatically fetches new video keys
 - Automatically fetches fonts from the game directory
 - VapourSynth pipeline for post-processing quality improvements
-- Bundled lightweight custom FFmpeg build at only ~15MB
+- Bundled lightweight custom FFmpeg build at only ~21MB
 - Built-in self updater
 - Multi-language support
 
@@ -209,9 +209,10 @@ from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/#release-builds), which is mu
 To build your own `ffmpeg.exe`:
 
 1. Set up [media-autobuild_suite](https://github.com/m-ab-s/media-autobuild_suite).
-2. Copy `ffmpeg_options.txt` from the repo root to `<suite>/build/ffmpeg_options.txt`.
+2. Copy `ffmpeg_options.txt` and `vpx_options.txt` from the repo root to `<suite>/build/`.
 3. To force a rebuild after changing options, delete `<suite>/local64/bin-video/ffmpeg.exe` before
-   running `media-autobuild_suite.bat`.
+   running `media-autobuild_suite.bat`. If `vpx_options.txt` changed, delete
+   `<suite>/local64/lib/libvpx.a` as well.
 4. Copy the resulting `<suite>/local64/bin-video/ffmpeg.exe` to the repo root.
 
 ### Build Command
