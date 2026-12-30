@@ -65,9 +65,13 @@ VapourSynth filtering improves picture quality:
 ## UI Overview
 
 <p align="center">
-  <img width="99%" alt="Main window" src="docs/imgs/main-ui.png" />
-  <img width="49%" alt="Settings" src="docs/imgs/settings-ui.png" />
-  <img width="49%" alt="Packet capture" src="docs/imgs/capture-ui.png" />
+  <img width="96%" alt="Main window" src="docs/imgs/main-ui.png" />
+</p>
+
+<p align="center">
+  <img width="47%" alt="Settings" src="docs/imgs/settings-ui.png" />
+  &nbsp;&nbsp;
+  <img width="47%" alt="Packet capture" src="docs/imgs/capture-ui.png" />
 </p>
 
 ## Getting started
