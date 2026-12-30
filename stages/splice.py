@@ -58,7 +58,7 @@ def vp9_args(number: int, pass_log: Path) -> list[str]:
         "-cpu-used", "1",
         "-row-mt", "1",
         "-tile-columns", "2",
-        "-threads", "8",
+        "-threads", "16",
         "-pass", str(number),
         "-passlogfile", str(pass_log),
     ]  # fmt: skip
@@ -76,7 +76,7 @@ def splice_card(video: Path, card: CardJob, reporter: Reporter, created: list[Pa
     log_file = video.with_name(f"{pass_log.name}-0.log")
     created += [log_file, drawn_file, section_file, spliced_file]
 
-    # Both passes read stored frames, because drawing the card takes far longer than encoding it.
+    # The frames are stored because both passes read them and drawing the card is slow.
     store = ["-c:v", "rawvideo", "-f", "yuv4mpegpipe", str(drawn_file)]
     if not encode(video, reporter, store, filtered=False, upscale=None, card=card, section=section):
         return None
