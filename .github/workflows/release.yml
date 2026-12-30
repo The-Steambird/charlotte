@@ -72,7 +72,7 @@ jobs:
       - name: Assemble bundle
         run: |
           Copy-Item dist/charlotte-cli.exe, dist/bin bundle/charlotte/ -Recurse
-          Compress-Archive -Path bundle/charlotte -DestinationPath dist/charlotte-${{ env.VERSION }}.zip
+          7z a -tzip -mx=9 dist/charlotte-${{ env.VERSION }}.zip ./bundle/charlotte
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v7
