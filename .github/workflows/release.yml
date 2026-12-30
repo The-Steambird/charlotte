@@ -40,6 +40,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      # The smoke test never runs ffmpeg and would let a release ship with one that cannot convert.
+      - name: Check ffmpeg
+        run: |
+          $needed = @{
+            "muxer=matroska"     = "-timestamp_scale"
+            "encoder=libvpx-vp9" = "Encoder libvpx-vp9"
+            "filter=amix"        = "Filter amix"
+            "filter=setparams"   = "Filter setparams"
+          }
+          foreach ($part in $needed.Keys) {
+            $help = ./ffmpeg.exe -hide_banner -h $part 2>&1 | Out-String
+            if (-not $help.Contains($needed[$part])) {
+              Write-Host "::error::ffmpeg.exe lacks '$($needed[$part])'. Upload the current build to the tools release and re-run."
+              exit 1
+            }
+          }
+
       - name: Build with PyInstaller
         run: uv run --no-dev pyinstaller charlotte.spec
 
