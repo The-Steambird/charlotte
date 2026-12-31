@@ -221,7 +221,7 @@ class StopDuringDemux(FakeReporter):
             raise self.error
 
 
-@pytest.mark.parametrize("error", [Cancelled, Skipped])
+@pytest.mark.parametrize("error", [Cancelled, Skipped, KeyboardInterrupt])
 @pytest.mark.parametrize("no_cleanup", [False, True])
 def test_stop_mid_demux_cleans_partial_files_unless_nc(tmp_path, error, no_cleanup):
     past_checkpoint = b"".join(chunk(b"@SFA", b"x") for _ in range(150))

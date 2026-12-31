@@ -253,7 +253,8 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
                 default_subtitle=opts.default_subtitle,
             )
         reporter.checkpoint()
-    except Cancelled, Skipped, CharlotteError, OSError:
+    # Plain Exception doesn't cover Ctrl+C to stop a console run.
+    except BaseException:
         if not opts.no_cleanup:
             cleanup_files(created, output_path)
         raise

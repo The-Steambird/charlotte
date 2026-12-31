@@ -18,6 +18,11 @@ class SkippingReporter(FakeReporter):
         return True
 
 
+class InterruptedReporter(FakeReporter):
+    def checkpoint(self):
+        raise KeyboardInterrupt
+
+
 class FakeProcess:
     def __init__(self, alive: int = 10, stubborn: bool = False):
         self.alive = alive
@@ -99,8 +104,12 @@ def test_relay_returns_none_when_the_worker_sent_no_result(reporter):
 
 @pytest.mark.parametrize(
     "stopping, error",
-    [(CancellingReporter, Cancelled), (SkippingReporter, Skipped)],
-    ids=["cancel", "skip"],
+    [
+        (CancellingReporter, Cancelled),
+        (SkippingReporter, Skipped),
+        (InterruptedReporter, KeyboardInterrupt),
+    ],
+    ids=["cancel", "skip", "ctrl-c"],
 )
 def test_relay_stop_asks_the_worker_to_kill_its_ffmpeg(stopping, error):
     """terminate() would orphan the worker's ffmpeg, which keeps encoding for minutes."""

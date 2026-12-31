@@ -1,6 +1,7 @@
 import importlib
 import multiprocessing
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -177,6 +178,8 @@ def worker(
     card: CardJob | None,
     section: range | None,
 ) -> None:
+    # Windows sends Ctrl+C to the worker as well and the main process handles it and stops it.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     leave_efficiency_mode()
     # A name card at 4K takes about 600 MB per thread. Four threads still keep well ahead of x265.
     most_threads = 4 if upscale else 8

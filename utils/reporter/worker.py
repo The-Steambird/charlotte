@@ -42,26 +42,26 @@ def relay_worker(reporter: Reporter, queue, process, stop):
                     tasks[stage].set_completed(current)
 
         # The short poll keeps a cancel or skip from the frontend responsive.
-        while process.is_alive():
-            try:
+        try:
+            while process.is_alive():
                 reporter.checkpoint()
-            except Cancelled, Skipped:
-                # The worker kills its ffmpeg when `stop` is set, which terminate() doesn't do.
-                # A worker still building the clip has no ffmpeg yet and may not
-                # notice the flag for a long time, and is terminated after the grace period.
-                stop.set()
-                process.join(5.0)
-                if process.is_alive():
-                    process.terminate()
-                    process.join()
-                raise
-            try:
-                msg = queue.get(timeout=0.2)
-            except Empty:
-                continue
-            if msg[0] == "result":
-                return msg[1]
-            relay(msg)
+                try:
+                    msg = queue.get(timeout=0.2)
+                except Empty:
+                    continue
+                if msg[0] == "result":
+                    return msg[1]
+                relay(msg)
+        except Cancelled, Skipped, KeyboardInterrupt:
+            # The worker kills its ffmpeg when `stop` is set, which terminate() doesn't do.
+            # A worker still building the clip has no ffmpeg yet and may not
+            # notice the flag for a long time, and is terminated after the grace period.
+            stop.set()
+            process.join(5.0)
+            if process.is_alive():
+                process.terminate()
+                process.join()
+            raise
 
         # The worker's queue feeder flushes before the process exits, which means a result put
         # just before the exit can still be waiting here after is_alive() turned false.
