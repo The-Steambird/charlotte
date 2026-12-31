@@ -337,6 +337,21 @@ def test_failure_leaves_no_mkv_and_clears_intermediates(stub_stages, tmp_path, r
     assert not (tmp_path / "out" / "Cs_Test").exists()
 
 
+def test_finished_video_survives_when_the_old_one_is_open(stub_stages, tmp_path, reporter):
+    usm_file, opts, keys = make_run(tmp_path)
+    work_dir = tmp_path / "out" / "Cs_Test"
+    work_dir.mkdir()
+    old_mkv = work_dir / "Cs_Test.mkv"
+    old_mkv.write_bytes(b"old")
+
+    # Windows refuses to replace a file that a player has open.
+    with open(old_mkv, "rb"), pytest.raises(CharlotteError, match=r"Cs_Test\.mkv\.part"):
+        process_usm(usm_file, opts, keys, reporter)
+
+    left = {path.name: path.read_bytes() for path in work_dir.iterdir()}
+    assert left == {"Cs_Test.mkv": b"old", "Cs_Test.mkv.part": b"mkv"}
+
+
 @pytest.mark.parametrize("flat", [False, True])
 def test_no_cleanup_keeps_intermediates(stub_stages, tmp_path, reporter, flat):
     usm_file, opts, keys = make_run(tmp_path, no_cleanup=True, flat=flat)

@@ -258,12 +258,20 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
             cleanup_files(created, output_path)
         raise
 
-    partial_mkv.replace(final_mkv)
+    # The video is finished and must exist during cleanup when it cannot be renamed.
+    created.remove(partial_mkv)
+    try:
+        partial_mkv.replace(final_mkv)
+    except OSError as e:
+        message = translate(
+            "OUTPUT_SAVE_FAILED", name=final_mkv.name, error=e.strerror, path=partial_mkv
+        )
+        raise CharlotteError(message) from e
+    finally:
+        if not opts.no_cleanup:
+            cleanup_files(created, output_path)
+
     log.info(translate("CREATED", path=final_mkv))
-
-    if not opts.no_cleanup:
-        cleanup_files(created, output_path)
-
     reporter.event(
         "result",
         file=usm_file.name,
