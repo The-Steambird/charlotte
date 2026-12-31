@@ -103,9 +103,9 @@ class Burns:
 
 
 def limit_cache(clip: vs.VideoNode) -> vs.VideoNode:
-    """Limits the clip's cache to one frame per thread. VapourSynth's default of 20 takes about 1 GB
-    more over the ten clips of a card."""
-    vs.core.std.SetVideoCache(clip, mode=1, fixedsize=1, maxsize=vs.core.num_threads)
+    """VapourSynth caches up to 20 frames of a clip by default. The clips here only need 2, so
+    limiting all of them saves over 1 GB of memory while a card is drawn."""
+    vs.core.std.SetVideoCache(clip, mode=1, fixedsize=1, maxsize=2)
     return clip
 
 
