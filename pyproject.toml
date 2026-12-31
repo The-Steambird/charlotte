@@ -11,7 +11,7 @@ dependencies = [
     "orjson>=3.13.0",
     "pycryptodome>=4.8.1",
     "rasterizer",
-    "typer>=0.33.0",
+    "typer>=0.35.0",
     "uharfbuzz>=0.57.0",
     "urllib3>=2.8.1",
     "vapoursynth>=83",
