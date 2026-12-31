@@ -20,6 +20,7 @@ from pipeline import (
     crack_all,
     crack_usm,
     probe_usm,
+    process_all,
     process_subtitles,
     process_usm,
 )
@@ -474,6 +475,7 @@ def test_a_card_alone_is_spliced_into_the_lossless_video(
     assert stub_stages.sounds == [effect_card.sound]
     assert stub_stages.encode is None
     assert stub_stages.mux["video"].name == "Cs_Test_card.ivf"
+    assert last_event(reporter, "result")["status"] == "ok"
 
 
 def test_effect_cards_and_hard_sub_share_one_encode(stub_stages, effect_card, tmp_path, reporter):
@@ -517,6 +519,25 @@ def test_failed_card_splice_takes_the_card_sound_out_again(
 
     assert stub_stages.sounds == [effect_card.sound, None]
     assert stub_stages.mux["video"].name == "Cs_Test.ivf"
+    assert last_event(reporter, "result")["status"] == "encode_failed"
+
+
+def test_failed_encode_of_a_card_names_each_fallback(
+    stub_stages, effect_card, tmp_path, reporter, caplog
+):
+    """The splice still runs after a failed encode, and the video only goes lossless when that
+    fails too."""
+    stub_stages.ok = False
+    font = tmp_path / "font" / "zh-cn.ttf"
+    usm_file, opts, keys = make_run(tmp_path, effect_cards=True, vapoursynth=True, fonts=[font])
+
+    process_usm(usm_file, opts, keys, reporter)
+
+    warnings = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert warnings == [
+        "Encode failed, re-encoding only the name card instead: Cs_Test",
+        "Encode failed, falling back to a lossless mux: Cs_Test",
+    ]
 
 
 def test_failed_encode_falls_back_to_soft_subtitles(stub_stages, tmp_path, reporter):
@@ -532,6 +553,21 @@ def test_failed_encode_falls_back_to_soft_subtitles(stub_stages, tmp_path, repor
     assert soft_subtitles == ["Cs_Test_EN.ass", "Cs_Test_JP.ass"]
     assert (work_dir / "Cs_Test.mkv").read_bytes() == b"mkv"
     assert not (work_dir / "Cs_Test.mkv.part").exists()
+
+
+def test_batch_names_the_files_whose_encode_failed(stub_stages, tmp_path, reporter, caplog):
+    """The .mkv exists either way, and an overnight batch would otherwise look like it worked."""
+    stub_stages.ok = False
+    usm_file, opts, keys = make_run(tmp_path, vapoursynth=True)
+
+    assert process_all([usm_file], opts, keys, reporter) == 0
+
+    assert last_event(reporter, "result")["status"] == "encode_failed"
+    summary = [record.getMessage() for record in caplog.records][-2:]
+    assert summary == [
+        "1 file(s) failed to encode and were saved without it:",
+        "  Cs_Test.usm",
+    ]
 
 
 # --- subtitles ---

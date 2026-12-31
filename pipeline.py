@@ -119,7 +119,8 @@ def encode_video(
     card: CardJob | None,
     opts: Options,
     reporter: Reporter,
-) -> bool:
+) -> bool | None:
+    """Returns whether the encode worked, or None when no option asks for one."""
     stem = video.stem
     burned_subtitle = None
     if opts.hard_sub:
@@ -131,7 +132,7 @@ def encode_video(
             log.info(translate("HARD_SUB_BURNING", name=burned_subtitle.name))
 
     if not (opts.vapoursynth or opts.upscale or burned_subtitle):
-        return False
+        return None
 
     video_filter = subtitle_filter(burned_subtitle, opts.fonts) if burned_subtitle else None
     soft_subtitles = [] if burned_subtitle else subtitle_files
@@ -149,7 +150,10 @@ def encode_video(
     filtered = opts.vapoursynth or card is not None
     if encode(video, reporter, ffmpeg_args, filtered=filtered, upscale=opts.upscale, card=card):
         return True
-    log.warning(translate("ENCODE_FALLBACK", stem=stem))
+    if card:
+        log.warning(translate("ENCODE_FALLBACK_CARD", stem=stem))
+    else:
+        log.warning(translate("ENCODE_FALLBACK", stem=stem))
     return False
 
 
@@ -180,7 +184,8 @@ def cleanup_files(created: list[Path], output_path: Path) -> None:
         output_path.rmdir()
 
 
-def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -> None:
+def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -> str | None:
+    """Returns the status the `result` event carries, or None for a skipped file."""
     stem = usm_file.stem
     log.info(translate("PROCESSING", name=usm_file.name))
     # A skip is honored only for the file the last job_start named. A checkpoint ahead of it
@@ -193,14 +198,14 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
     if opts.skip_existing and final_mkv.exists():
         log.info(translate("SKIP_EXISTING_OUTPUT", name=usm_file.name))
         reporter.event("job_skipped", file=usm_file.name, reason="exists")
-        return
+        return None
 
     nonce = video_nonce(usm_file)
     key = find_keys(usm_file, nonce, keys, reporter)
     if key is None:
         log.warning(translate("NO_KEYS_SKIPPING", name=usm_file.name), extra=SENT_AS_EVENT)
         reporter.event("job_skipped", file=usm_file.name, reason="no_key")
-        return
+        return None
     reporter.checkpoint()
 
     usm = USM(usm_file, key, nonce)
@@ -236,10 +241,12 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
         encoded = encode_video(
             video, partial_mkv, audio_files, subtitle_files, font_subsets, card, opts, reporter
         )
+        status = "encode_failed" if encoded is False else "ok"
         if not encoded:
             spliced = splice_card(video, card, reporter, created) if card else None
             if card and spliced is None:
                 log.warning(translate("ENCODE_FALLBACK", stem=stem))
+                status = "encode_failed"
             if sound and spliced is None:
                 # The lossless copy has no card, and its dubs should not play the card's sound.
                 convert_audio(sound=None)
@@ -278,15 +285,19 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
         file=usm_file.name,
         stem=stem,
         output=str(final_mkv),
-        status="ok",
+        status=status,
     )
+    return status
 
 
 def process_all(usm_files: list[Path], opts: Options, keys: Keys, reporter: Reporter) -> int:
     failures = 0
+    not_encoded = []
     for usm_file in usm_files:
         try:
-            process_usm(usm_file, opts, keys, reporter)
+            status = process_usm(usm_file, opts, keys, reporter)
+            if status == "encode_failed":
+                not_encoded.append(usm_file.name)
         except Cancelled:
             log.info(translate("CANCELLED_DURING", name=usm_file.name))
             reporter.event("cancelled", file=usm_file.name)
@@ -298,6 +309,11 @@ def process_all(usm_files: list[Path], opts: Options, keys: Keys, reporter: Repo
             log.error(translate("PROCESS_FAILED", name=usm_file.name, error=e), extra=SENT_AS_EVENT)
             reporter.event("error", file=usm_file.name, message=str(e))
             failures += 1
+
+    if not_encoded:
+        log.warning(translate("FILES_NOT_ENCODED", count=len(not_encoded)), extra=SENT_AS_EVENT)
+        for name in not_encoded:
+            log.warning(f"  {name}", extra=SENT_AS_EVENT)
     return failures
 
 
