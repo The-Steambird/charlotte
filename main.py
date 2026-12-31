@@ -282,7 +282,11 @@ def run(
     log.info(translate("FOUND_USM_FILES", count=len(usm_files)))
     keys = Keys(reporter, manual_key=key)
 
-    output.mkdir(parents=True, exist_ok=True)
+    try:
+        output.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        die(translate("OUTPUT_FOLDER_FAILED", error=e), reporter)
+
     sync_subtitles(reporter)
     fonts = fetch_fonts()
     opts = Options(

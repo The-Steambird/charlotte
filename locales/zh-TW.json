@@ -91,6 +91,8 @@
   "ENCODE_FALLBACK": "編碼失敗，改為無損封裝：{stem}",
   "MUXING": "正在封裝：{stem}",
   "CREATED": "已建立：{path}",
+  "OUTPUT_FOLDER_FAILED": "建立輸出資料夾失敗：{error}",
+  "OUTPUT_SAVE_FAILED": "儲存 {name} 失敗，該檔案可能正由其他程式開啟：{error}。已完成的影片位於 {path}，將副檔名改為 .mkv 即可使用。",
   "DELETE_FAILED": "刪除 {name} 失敗：{error}",
   "CANCELLED_DURING": "處理 {name} 時已取消。",
   "SKIPPED_ON_REQUEST": "已依要求略過 {name}。",

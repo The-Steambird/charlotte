@@ -91,6 +91,8 @@
   "ENCODE_FALLBACK": "Error en la codificación, se recurre a una multiplexación sin pérdida: {stem}",
   "MUXING": "Multiplexando: {stem}",
   "CREATED": "Creado: {path}",
+  "OUTPUT_FOLDER_FAILED": "No se pudo crear la carpeta de salida: {error}",
+  "OUTPUT_SAVE_FAILED": "No se pudo guardar {name}, puede que esté abierto en otro programa: {error}. El vídeo terminado está en {path}. Cámbiale la extensión a .mkv para usarlo.",
   "DELETE_FAILED": "No se pudo eliminar {name}: {error}",
   "CANCELLED_DURING": "Cancelado durante {name}.",
   "SKIPPED_ON_REQUEST": "{name} omitido a petición.",

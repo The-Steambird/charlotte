@@ -92,6 +92,8 @@
   "ENCODE_FALLBACK": "Encode failed, falling back to a lossless mux: {stem}",
   "MUXING": "Muxing: {stem}",
   "CREATED": "Created: {path}",
+  "OUTPUT_FOLDER_FAILED": "Failed to create the output folder: {error}",
+  "OUTPUT_SAVE_FAILED": "Failed to save {name}, which may be open in another program: {error}. The finished video is in {path}. Rename it to .mkv to use it.",
   "DELETE_FAILED": "Failed to delete {name}: {error}",
   "CANCELLED_DURING": "Cancelled during {name}.",
   "SKIPPED_ON_REQUEST": "Skipped {name} on request.",

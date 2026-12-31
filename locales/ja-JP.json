@@ -91,6 +91,8 @@
   "ENCODE_FALLBACK": "エンコードに失敗したため、ロスレスの多重化に切り替えます: {stem}",
   "MUXING": "多重化中: {stem}",
   "CREATED": "作成しました: {path}",
+  "OUTPUT_FOLDER_FAILED": "出力フォルダーを作成できませんでした: {error}",
+  "OUTPUT_SAVE_FAILED": "{name} を保存できませんでした。別のプログラムで開かれている可能性があります: {error}。完成した動画は {path} にあります。使用するには拡張子を .mkv に変更してください。",
   "DELETE_FAILED": "{name} を削除できませんでした: {error}",
   "CANCELLED_DURING": "{name} の処理中にキャンセルされました。",
   "SKIPPED_ON_REQUEST": "要求により {name} をスキップしました。",

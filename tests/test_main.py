@@ -334,6 +334,20 @@ def test_batch_outcome_of_a_stopped_file(
     assert event in result.stdout
 
 
+def test_an_output_folder_that_cannot_be_created_reaches_the_gui(pipeline_stub, tmp_path):
+    usm = make_usm(tmp_path)
+    blocker = tmp_path / "blocker"
+    blocker.write_bytes(b"")
+
+    result = runner.invoke(main.app, [str(usm), "-o", str(blocker / "out"), "--json"])
+
+    assert result.exit_code == 1
+    assert pipeline_stub.files == []
+    error = orjson.loads(result.stdout.splitlines()[-1])
+    assert error["type"] == "error"
+    assert blocker.name in error["message"]
+
+
 def test_cancel_after_a_failure_still_exits_1(pipeline_stub, monkeypatch, tmp_path):
     def process(usm_file, opts, keys, reporter):
         if usm_file.name == "Cs_A.usm":

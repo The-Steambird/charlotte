@@ -91,6 +91,8 @@
   "ENCODE_FALLBACK": "编码失败，改为无损封装：{stem}",
   "MUXING": "正在封装：{stem}",
   "CREATED": "已创建：{path}",
+  "OUTPUT_FOLDER_FAILED": "创建输出文件夹失败：{error}",
+  "OUTPUT_SAVE_FAILED": "保存 {name} 失败，该文件可能正被其他程序打开：{error}。已完成的视频位于 {path}，将扩展名改为 .mkv 即可使用。",
   "DELETE_FAILED": "删除 {name} 失败：{error}",
   "CANCELLED_DURING": "处理 {name} 时已取消。",
   "SKIPPED_ON_REQUEST": "已按要求跳过 {name}。",
