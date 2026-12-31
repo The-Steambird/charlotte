@@ -63,8 +63,8 @@ def relay_worker(reporter: Reporter, queue, process, stop):
                 process.join()
             raise
 
-        # The worker's queue feeder flushes before the process exits, which means a result put
-        # just before the exit can still be waiting here after is_alive() turned false.
+        # A result the worker sent right before it exited can still be waiting in the queue after
+        # is_alive() turned false.
         while True:
             try:
                 msg = queue.get_nowait()

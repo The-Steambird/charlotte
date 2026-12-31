@@ -54,8 +54,8 @@ class ASS:
             # HH:MM:SS,cc -> H:MM:SS.cc
             start, end = (t.replace(",", ".").removeprefix("0") for t in timings)
 
-            # Renderers draw a soft break (\n) as a space unless WrapStyle is 2, which is why the
-            # lines are joined with a hard break.
+            # The lines are joined with a hard break because renderers draw a soft one (\n) as a
+            # space unless WrapStyle is 2.
             text = "\\N".join(line for line in lines[2:] if line.strip())
             for pattern, repl in self.html_tag_fix:
                 text = pattern.sub(repl, text)

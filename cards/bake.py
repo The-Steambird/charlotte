@@ -32,7 +32,7 @@ class Burns:
     """The card's text burned over black and over white, by an ffmpeg process each.
 
     The burns arrive in frame order but `bake` asks for them out of order. A frame read ahead waits
-    as bytes rather than floats which takes 4x more memory.
+    as bytes because floats would take 4x the memory.
     """
 
     def __init__(self, job: CardJob, script: str, first: int, count: int, size: tuple):

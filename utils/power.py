@@ -13,9 +13,9 @@ class PowerThrottling(ctypes.Structure):
 
 
 def leave_efficiency_mode(process: Popen | None = None) -> None:
-    """Minimizing Charlotte is forced into efficiency mode by Windows, which makes all encoding
-    tasks significantly slower. This covers the current process unless a `process` is given,
-    as a child process (like ffmpeg) does not inherit the setting."""
+    """Windows puts Charlotte into efficiency mode when it is minimized, causing everything to run
+    much slower. This opts out the current process, or `process` when one is given. Each ffmpeg
+    needs its own call because a child process does not inherit the setting."""
     process_power_throttling, execution_speed = 4, 1
     kernel32 = ctypes.WinDLL("kernel32")
     kernel32.GetCurrentProcess.restype = wintypes.HANDLE
