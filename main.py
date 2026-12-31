@@ -18,6 +18,7 @@ from utils.elevation import is_admin, relaunch_as_admin
 from utils.errors import CharlotteError
 from utils.languages import AUDIO_LANGUAGES, SUBTITLES_LANGUAGES
 from utils.logger import SENT_AS_EVENT, ReporterHandler, log
+from utils.power import leave_efficiency_mode
 from utils.reporter import ConsoleReporter, JsonReporter, Reporter
 from utils.reporter.console import wait_for_key
 from utils.reporter.json import open_pipe
@@ -270,6 +271,8 @@ def run(
     usm_files = collect_files(usm_paths or [], reporter)
     if key is not None and len(usm_files) > 1:
         die(translate("KEY_WITH_MANY_FILES"), reporter)
+
+    leave_efficiency_mode()
 
     if crack:
         crack_all(usm_files, reporter)

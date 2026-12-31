@@ -90,14 +90,16 @@ def require_encoders(*names: str) -> None:
 def ffmpeg(monkeypatch):
     capture = types.SimpleNamespace(cmd=None, input=None, returncode=0, stderr=b"")
 
-    def fake_run(cmd, **kwargs):
-        capture.cmd = cmd
-        capture.input = kwargs.get("input")
-        return subprocess.CompletedProcess(
-            cmd, capture.returncode, stdout=b"", stderr=capture.stderr
-        )
+    def communicate(input):
+        capture.input = input
+        return None, capture.stderr
 
-    monkeypatch.setattr(utils.ffmpeg.subprocess, "run", fake_run)
+    def fake_popen(cmd, **kwargs):
+        capture.cmd = cmd
+        return types.SimpleNamespace(returncode=capture.returncode, communicate=communicate)
+
+    monkeypatch.setattr(utils.ffmpeg.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(utils.ffmpeg, "leave_efficiency_mode", lambda process: None)
     return capture
 
 

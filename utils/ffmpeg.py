@@ -6,6 +6,7 @@ lazy from pathlib import Path
 from utils.errors import CharlotteError
 from utils.logger import log
 from utils.paths import bundle_root
+from utils.power import leave_efficiency_mode
 from utils.strings import translate
 
 
@@ -28,11 +29,19 @@ def filter_escape(value: str) -> str:
 def run_ffmpeg(args: list[str], error: str, input: bytes | None = None) -> None:
     cmd = [str(ffmpeg_path()), "-y", "-v", "error", "-nostdin", *args]
     try:
-        result = subprocess.run(cmd, input=input, capture_output=True, check=False)
+        process = subprocess.Popen(
+            cmd,
+            stdin=None if input is None else subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
     except FileNotFoundError:
         raise CharlotteError(translate("FFMPEG_MISSING")) from None
 
-    if result.returncode != 0:
-        if result.stderr:
-            log.error(result.stderr.decode("utf-8", errors="replace"))
-        raise CharlotteError(translate("FFMPEG_FAILED", error=error, code=result.returncode))
+    leave_efficiency_mode(process)
+    _, stderr = process.communicate(input)
+
+    if process.returncode != 0:
+        if stderr:
+            log.error(stderr.decode("utf-8", errors="replace"))
+        raise CharlotteError(translate("FFMPEG_FAILED", error=error, code=process.returncode))
