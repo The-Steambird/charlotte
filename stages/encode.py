@@ -277,7 +277,6 @@ def encode(
     result = relay_worker(reporter, queue, process, stop)
     process.join()
 
-    if process.exitcode != 0:
+    if result is None:
         reporter.log("error", translate("VS_WORKER_EXITED", code=process.exitcode))
-        return False
     return bool(result)

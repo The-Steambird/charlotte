@@ -1,4 +1,5 @@
 import io
+import os
 import subprocess
 
 from pathlib import Path
@@ -8,12 +9,15 @@ import numpy as np
 import pytest
 import vapoursynth as vs
 
+import stages.encode
+
 from conftest import flag_value, require_filters
 from stages.ass import ASS
 from stages.encode import (
     DEFAULT_CRF,
     DEFAULT_PRESET,
     X265_COLOR_TAGS,
+    encode,
     encode_args,
     parse_ffmpeg_stderr,
     subtitle_filter,
@@ -102,6 +106,38 @@ def test_frame_count_moves_the_bar_and_other_lines_keep_their_level(reporter):
         ("info", "Stream mapping:"),
         ("info", "[matroska @ 000001] Starting new cluster"),
     ]
+
+
+# --- the worker's result ---
+
+
+def crash_after_the_encode(source, filtered, upscale, ffmpeg_args, queue, *args):
+    queue.put(("result", True))
+    queue.close()
+    queue.join_thread()
+    os._exit(3)
+
+
+def crash_during_the_encode(*args):
+    os._exit(3)
+
+
+@pytest.mark.parametrize(
+    "worker, encoded, logs",
+    [
+        (crash_after_the_encode, True, []),
+        (crash_during_the_encode, False, [("error", "VapourSynth worker exited with code 3")]),
+    ],
+)
+def test_only_a_crash_before_the_result_fails_the_encode(
+    reporter, monkeypatch, worker, encoded, logs
+):
+    """The video is finished once the worker reports it, and a GPU driver that crashes while the
+    process exits must not cost hours of encoding."""
+    monkeypatch.setattr(stages.encode, "worker", worker)
+    source = Path("Cs_A.ivf")
+    assert encode(source, reporter, [], filtered=False, upscale=None, card=None) is encoded
+    assert reporter.logs == logs
 
 
 # --- hard-sub ---
