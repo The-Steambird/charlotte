@@ -2,17 +2,12 @@ import re
 
 lazy from pathlib import Path
 
+from resources.fonts import game_font
+
 
 # Nine cues of Cs_Natlan_AQ50113101_BSSU_Boy were somehow appended to the Vietnamese subtitle.
 # They start after the MVBT video ends at 1:06.53.
 VIDEO_END_FIXES = {"Cs_Natlan_AQ50120901_MVBT_VI": "00:01:06,53"}
-
-
-def game_font(lang: str) -> tuple[str, str]:
-    """The family name a language's lines ask for, and the game's file that carries it."""
-    if lang == "JP":
-        return "SDK_JP_Web", "ja-jp.ttf"
-    return "SDK_SC_Web", "zh-cn.ttf"
 
 
 class ASS:

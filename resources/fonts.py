@@ -8,6 +8,13 @@ from utils.paths import app_root
 from utils.strings import translate
 
 
+def game_font(lang: str) -> tuple[str, str]:
+    """The family name a language's lines ask for, and the game's file that carries it."""
+    if lang == "JP":
+        return "SDK_JP_Web", "ja-jp.ttf"
+    return "SDK_SC_Web", "zh-cn.ttf"
+
+
 def fetch_fonts() -> list[Path]:
     font_dir = app_root() / "font"
     fonts = [font_dir / name for name in ("ja-jp.ttf", "zh-cn.ttf")]

@@ -8,9 +8,10 @@ lazy from pathlib import Path
 
 from cards.bake import CardJob
 from cards.card import CardSound, find_card
+from resources.fonts import game_font
 from resources.keys import DecryptionKey, Keys, find_video_version, video_key_from
 from resources.subtitles import local_subtitle_path
-from stages.ass import ASS, game_font
+from stages.ass import ASS
 from stages.crack import Recovery, crack_key
 from stages.encode import encode, encode_args, subtitle_filter
 from stages.hca import AUDIO_CODECS, HCA

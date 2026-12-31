@@ -14,7 +14,7 @@ lazy import rasterizer
 from cards.geometry import SCREEN, Mesh, corner_map, fill_rings, part_of_quad, quad
 from cards.text import BURN_HEADER, CardText
 from cards.textures import Textures, area_weights, shrink
-from stages.ass import game_font
+from resources.fonts import game_font
 from utils.paths import bundle_root
 
 
