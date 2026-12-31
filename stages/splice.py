@@ -14,7 +14,7 @@ PACKET_HEADER = struct.Struct("<IQ")
 
 class Packet(NamedTuple):
     time: int
-    data: bytes
+    data: memoryview
 
     @property
     def is_keyframe(self) -> bool:
@@ -23,8 +23,9 @@ class Packet(NamedTuple):
         return self.data[0] & 0b1100 == 0
 
 
-def read_ivf(path: Path) -> tuple[bytes, list[Packet]]:
-    raw = path.read_bytes()
+def read_ivf(path: Path) -> tuple[memoryview, list[Packet]]:
+    # Slicing a memoryview doesn't copy the packets.
+    raw = memoryview(path.read_bytes())
     packets = []
     at = IVF_HEADER_SIZE
     while at < len(raw):
