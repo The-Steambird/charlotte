@@ -13,15 +13,15 @@
 
 # Charlotte
 
-[<img src="https://raw.githubusercontent.com/The-Steambird/charlotte/master/docs/imgs/download.svg"/>](https://github.com/The-Steambird/charlotte/releases/download/3.0.0/charlotte-3.0.0.zip)
-> Stable build version: `3.0.0` (Released on: December 30th, 2026).
+[<img src="https://raw.githubusercontent.com/The-Steambird/charlotte/master/docs/imgs/download.svg"/>](https://github.com/The-Steambird/charlotte/releases/latest)
+> Stable build version: `3.0.2` (Released on: December 30th, 2026).
 
 Who else would record all these cutscenes but Teyvat's beloved paparazzi?~
 
-Charlotte losslessly turns Genshin Impact `.usm` cutscene files into playable `.mkv` videos from 
-versions 1.0 through 7.3, with all 4 language audio tracks and subtitles in 15 languages styled to 
-match nearly perfectly with official style. Charlotte also implements packet capturing to get video
-keys from the game natively.
+Charlotte extracts and decrypts Genshin Impact cutscenes, losslessly turning the game's `.usm` files
+from versions 1.0 through 7.3 into playable `.mkv` videos, with all 4 language audio tracks and
+subtitles in 15 languages styled to match nearly perfectly with official style. Charlotte also
+implements packet capturing to get video keys from the game natively.
 
 If you want the cutscenes to look even nicer, there's an optional
 [VapourSynth](https://www.vapoursynth.com/about/) filter pass to clean up banding and macroblocking
