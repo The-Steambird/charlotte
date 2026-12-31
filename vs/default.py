@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from preview import compare, show
+from preview import compare, previewing, show
 from vsdeband import deband_detail_mask, placebo_deband
 from vsdenoise import deblock_qed
 from vsjetpack import setup_logging
@@ -13,7 +13,10 @@ setup_logging()
 
 
 def filter_chain(input_path: Path) -> VideoNode:
-    clip = initialize_clip(clip=BestSource(show_pretty_progress=False).source(input_path), bits=16)
+    # Disable writing saved index into game dir where it might not have write permission.
+    cache = BestSource.CacheMode.ABSOLUTE if previewing() else BestSource.CacheMode.NEVER
+    source = BestSource(cachemode=cache, show_pretty_progress=False)
+    clip = initialize_clip(clip=source.source(input_path), bits=16)
 
     # Deblock
     deblock = deblock_qed(clip, quant=(24, 0), alpha=(1, 1), beta=(2, 2), chroma_mode=0)
