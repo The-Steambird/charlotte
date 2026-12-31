@@ -29,7 +29,6 @@ MIN_DATA_OFFSET = 0x18
 BLOCK = 0x20
 MASK_START = 0x40
 CIPHER_START = 0x140
-HEAD_SIZE = CIPHER_START - MASK_START
 MIN_MASKED = 0x200
 
 
@@ -220,7 +219,7 @@ class USM:
 
         # The head goes last because its mask is built from the decrypted body blocks after it.
         head = buf[MASK_START:CIPHER_START].reshape(-1, BLOCK).view(np.uint64)
-        later = body[: HEAD_SIZE // BLOCK]
+        later = body[: len(head)]
         head ^= mask1 ^ np.bitwise_xor.accumulate(later, axis=0)
 
     def demux(
