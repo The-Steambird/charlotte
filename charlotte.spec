@@ -46,15 +46,12 @@ a = Analysis(
     ],
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=["runtime_hook.py"],
+    runtime_hooks=[],
     excludes=["vsview", "PIL"],
     noarchive=False,
     optimize=2,
 )
 pyz = PYZ(a.pure)
-
-# Remove the duplicate libvapoursynth.dll from the root
-a.binaries = [x for x in a.binaries if not x[0].lower().startswith("libvapoursynth.dll")]
 
 exe = EXE(
     pyz,
