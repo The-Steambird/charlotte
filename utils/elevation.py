@@ -10,9 +10,9 @@ def is_admin() -> bool:
 
 
 def relaunch_as_admin(extra: list[str]) -> bool:
-    """Starts this command again elevated in its own console window, or returns False when the
-    UAC prompt was declined. A frozen exe is its own sys.executable, while a run from source has
-    to hand Python the script as well."""
+    """Runs this command again as admin in its own console window. Returns False if that fails, such
+    as when the UAC prompt was declined. From source, sys.executable is Python, so the script's path
+    has to be the first argument."""
     args = sys.argv[1:] if getattr(sys, "frozen", False) else sys.argv
     params = subprocess.list2cmdline([*args, *extra])
     show_normal = 1

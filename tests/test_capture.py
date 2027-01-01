@@ -72,7 +72,9 @@ def kcp_segment(conv: int, sn: int, frg: int, data: bytes) -> bytes:
 
 
 # Values of (ulong)(new System.Random(seed).NextDouble() * ulong.MaxValue) taken from .NET 10.
-# Seeds past 161803398 make C# overflow its seed table, and most real clock values are past it.
+# C# starts its seed table with 161803398 minus the seed's absolute value, and the table's values
+# can overflow when that is negative. This is the case for most of these seeds and for most real
+# ones, which are the client's clock in ms cut down to 32 bits.
 SYSTEM_RANDOM = {
     0: [
         13396823736352909312,
@@ -125,8 +127,9 @@ def test_dotnet_random_matches_system_random(seed, expected):
 
 
 def test_session_key_matches_auto_artifactarium():
-    """Reference bytes from auto-artifactarium's `new_key_from_seed`. The middle slice crosses the
-    point where the generator refills its state."""
+    """Reference bytes from auto-artifactarium's `new_key_from_seed`. The middle slice crosses byte
+    2488, where the generator refills its 312 words of 8 bytes. The key leaves out the generator's
+    first number, so this is at (312 - 1) * 8."""
     key = session_key(0x0123456789ABCDEF ^ 13396823736352909312)
     assert key[:16].hex() == "9f26a37bf7b4cbcb47c0cbcdd5b14e14"
     assert key[2480:2500].hex() == "40b1d1cc3b758a12e5b3bf3fb45e2b66e2922673"
@@ -172,8 +175,9 @@ def test_parent_quest_is_the_number_its_child_quests_derive_from(children, paren
     ids=["parent quest record", "a lone number"],
 )
 def test_an_old_key_counts_only_inside_a_parent_quest_record(children, found):
-    """Finished quests from before 7.1 send their videoKey alone, and many other messages also
-    carry numbers as strings."""
+    """The parent quest record of a finished quest from before 7.1 has a videoKey and no AES key.
+    Many other messages have numbers as strings too, so a lone number has to be in such a record to
+    count."""
     record = protobuf(
         *[(13, protobuf((3, 3), (5, child))) for child in children],
         (4, 1),
@@ -184,7 +188,8 @@ def test_an_old_key_counts_only_inside_a_parent_quest_record(children, found):
 
 
 def test_a_number_shorter_than_eight_digits_is_not_a_key():
-    """The name gets the message past the search for 8 digits."""
+    """find_keys skips messages without 8 digits in a row before it looks at their numbers. The name
+    Cs_20261023 is in the record to get past that check."""
     record = protobuf(
         (13, protobuf((3, 3), (5, 60201))),
         (4, 1),
@@ -210,8 +215,8 @@ def test_ethernet_and_bare_ip_give_back_the_udp_payload_and_wifi_does_not():
 
 
 def test_the_windows_10_filter_matches_the_crates_pinned_layout():
-    """The driver reads the filter by offset. These come from the pktmon crate's own tests, the
-    only record of the undocumented layout."""
+    """The driver reads the filter by offset, in an undocumented layout. The size and the offsets
+    come from the pktmon crate's tests, the only source we have for them."""
     assert ctypes.sizeof(Filter) == 0xC8
     offsets = {name: getattr(Filter, name).offset for name, _ in Filter._fields_}
     assert offsets == {
@@ -241,10 +246,11 @@ def test_the_windows_10_filter_matches_the_crates_pinned_layout():
 
 
 def login(reporter, clock_offset_ms: int = 42, session_messages: int = 1):
-    """A sniffer that has seen the handshake, the session key, and the packets of a login in the
-    order the game sends them. These are the client's hello, the server's reply with its half of
-    the seed, and then the client's first messages under the session key, numbered from 300. The
-    client seeded its half `clock_offset_ms` after the server's timestamp."""
+    """Returns a sniffer, the session key of the login, and the login's packets in the order the
+    game sends them. The sniffer has been fed only the handshake. The packets are the client's
+    hello, the server's reply with its half of the session key's seed, and then the client's first
+    messages under the session key, with command ids from 300 on. The client's half of the seed
+    comes from its clock, which is `clock_offset_ms` ahead of the server's timestamp."""
     dispatch = bytes((i * 37 + 11) % 256 for i in range(4096))
     rsa_keys = load_rsa_keys()
     server = 0x0123456789ABCDEF
@@ -278,8 +284,8 @@ def logged_in(reporter):
 
 
 def test_login_yields_a_71_key(reporter):
-    """The key record is nested like the server's, and its message arrives split, reordered and
-    repeated."""
+    """The key record is nested in its message the way the server nests it, and the message arrives
+    split, reordered and repeated."""
     sniffer, session, commands = logged_in(reporter)
     record = protobuf(
         (13, protobuf((3, 3), (5, 701701))),
@@ -327,8 +333,8 @@ def test_a_message_that_fails_to_decrypt_leaves_the_session_running(reporter):
 
 
 def test_messages_that_overtake_the_login_reply_wait_for_it(reporter):
-    """Each direction is reassembled on its own. The client's first message under the session key
-    can then arrive before the server's reply that holds the seed."""
+    """Each direction is reassembled on its own, so the client's first message under the session key
+    can be ready before the login reply, which has the server's half of the seed."""
     sniffer, _, packets = login(reporter)
     hello, reply, first = packets
 
@@ -370,8 +376,8 @@ def test_a_lost_login_names_its_cause_and_only_then_says_to_log_in_again(
 
 
 def test_a_segment_the_capture_missed_costs_only_its_own_message():
-    """Message B spans segments 1 and 2, and segment 1 never arrives. Nothing moves before
-    GAP_SECONDS, because a retransmission would have filled the gap by then."""
+    """Message B spans segments 1 and 2, and segment 1 never arrives. The messages after it wait for
+    GAP_SECONDS, because a retransmission may still fill the gap until then."""
     kcp = Kcp(7)
     assert kcp.feed(kcp_segment(7, 0, 0, b"A"), now=0.0) == [b"A"]
     assert kcp.feed(kcp_segment(7, 2, 0, b"B2"), now=0.0) == []
@@ -395,7 +401,8 @@ def test_a_segment_the_capture_cut_short_waits_for_its_retransmission():
 
 
 def test_gaps_skipped_before_a_relog_still_count(reporter):
-    """The summary reads the count after the capture, when only the last connection is left."""
+    """The summary reads the count after the capture. By then, the relog has replaced the connection
+    that had the gap."""
     sniffer, _, _ = logged_in(reporter)
     sniffer.feed(kcp_segment(7, 2, 0, bytes(40)), SERVER_PORT, CLIENT_PORT, now=0.0)
     sniffer.feed(kcp_segment(7, 3, 0, bytes(40)), SERVER_PORT, CLIENT_PORT, now=GAP_SECONDS)
@@ -405,8 +412,9 @@ def test_gaps_skipped_before_a_relog_still_count(reporter):
 
 
 def stream_file(path, aes_key: str, half: int = 256):
-    """A 7.1 file whose frames each hold two frames of `half` bytes behind a superframe index,
-    encrypted the way the game encrypts them. The first payload starts with the IVF file header."""
+    """Writes a 7.1 file to `path` and returns its Candidate. Each of its frames holds two smaller
+    frames of `half` bytes, followed by a superframe index, and is encrypted the way the game does
+    it. The first payload starts with the IVF file header."""
     nonce = 0x1122334455667788
     marker = 0xC0 | 1 << 3 | 1  # two frames, with two bytes for each size
     frame = bytes(2 * half) + bytes([marker]) + struct.pack("<HH", half, half) + bytes([marker])
@@ -431,7 +439,7 @@ def test_a_key_matches_the_file_it_decrypts_and_no_other(tmp_path):
 
 
 def test_frames_inside_the_clear_part_match_no_key(tmp_path):
-    """Their superframe index is never encrypted, and any key would pass it."""
+    """The superframe index of such a frame is not encrypted and would pass under any key."""
     tiny = stream_file(tmp_path / "Cs_Tiny.usm", AES.decode(), half=20)
     assert list(match_keys([tiny], {2: "00" * 16}, lambda: None)) == []
 
@@ -481,7 +489,8 @@ def test_a_stop_during_matching_still_reports_the_key(key_capture, reporter, mon
 
 
 def test_a_capture_packet_monitor_ended_fails_after_its_summary(key_capture, monkeypatch):
-    """The GUI's capture dialog shows only an error event as the reason a capture stopped."""
+    """main.py turns the raised error into an error event, and the GUI's capture dialog shows it as
+    the reason the capture stopped."""
     stopped = SimpleNamespace(failed=True, missed=0, oversized=0)
     monkeypatch.setattr(key_capture, "open_capture", lambda: contextlib.nullcontext(stopped))
     monkeypatch.setattr(capture.run, "game_video_dir", lambda: None)
@@ -499,8 +508,9 @@ def test_a_new_old_scheme_key_is_not_matched(key_capture, reporter, monkeypatch)
 
 
 def test_keys_json_groups_are_known_and_each_key_is_reported_once(reporter):
-    """The GUI's "only new keys" filter hides what this marks known, and the server sends the
-    whole list again at every login."""
+    """The keys from keys.json are marked as known so that the GUI can hide them under "Show only
+    new keys". Each key is reported only once, because the server sends the whole list again at
+    every login."""
     groups = [
         {"audioKey": int(AUDIO), "aesKey": AES.decode().upper(), "videos": ["Cs_A"]},
         {"videoKey": int(VIDEO_KEY), "parentQuestId": "602", "videos": ["Cs_B"]},

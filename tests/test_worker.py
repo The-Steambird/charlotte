@@ -53,9 +53,6 @@ def loaded_queue(*messages):
     return q
 
 
-# --- QueueReporter (the producer, inside the worker process) ---
-
-
 def test_queue_reporter_forwards_calls():
     q = queue.Queue()
     reporter = QueueReporter(q)
@@ -69,9 +66,6 @@ def test_queue_reporter_forwards_calls():
         ("task_start", "ffmpeg", 10, "frame"),
         ("progress", "ffmpeg", 3),
     ]
-
-
-# --- relay_worker (the consumer, back in the parent) ---
 
 
 def test_relay_replays_messages_onto_the_reporter(reporter):
@@ -90,8 +84,8 @@ def test_relay_replays_messages_onto_the_reporter(reporter):
 
 
 def test_relay_drains_a_result_the_dying_worker_left_behind(reporter):
-    """is_alive() can go false with the result still in flight, because the queue feeder
-    flushes as the process exits."""
+    """is_alive() can turn false while the result is still waiting in the queue, because the worker
+    sends the last of its messages as it exits."""
     q = loaded_queue(("log", "info", "done"), ("result", True))
 
     assert relay(reporter, q, FakeProcess(live_polls=0)) is True
@@ -112,7 +106,7 @@ def test_relay_returns_none_when_the_worker_sent_no_result(reporter):
     ids=["cancel", "skip", "ctrl-c"],
 )
 def test_relay_stop_asks_the_worker_to_kill_its_ffmpeg(stopping, error):
-    """terminate() would orphan the worker's ffmpeg, which keeps encoding for minutes."""
+    """terminate() doesn't stop the worker's ffmpeg, which then keeps encoding for minutes."""
     process, stop = FakeProcess(), threading.Event()
 
     with pytest.raises(error):
@@ -132,7 +126,7 @@ def test_relay_terminates_a_worker_that_ignores_the_stop():
 
 
 def test_relay_closes_open_tasks_on_cancel():
-    """A cancel mid-filter must not strand the progress bar on screen."""
+    """Cancelling during an encode also closes the progress bar."""
 
     class CancelAfterStart(FakeReporter):
         def cancel_requested(self):

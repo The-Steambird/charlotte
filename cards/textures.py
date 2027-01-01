@@ -7,9 +7,10 @@ lazy import rasterizer
 
 
 def area_weights(source: int, target: int, start: int, stop: int):
-    """How target pixels `start` to `stop` average an axis of `source` pixels down to `target`, as
-    OpenCV's INTER_AREA does. It returns the first source pixel read, and the source pixels each
-    target pixel averages, counted from that first one, with their shares."""
+    """Returns how to average `source` pixels of an axis down to `target` pixels, like OpenCV's
+    INTER_AREA. Only the target pixels from `start` up to `stop` are included. The first value is
+    the first source pixel that is read. The other two are the source pixels that each target pixel
+    averages, counted from that first one, and the share of each."""
     scale = source / target
     origin = math.floor(start * scale)
     out = np.arange(start, stop)
@@ -40,8 +41,8 @@ def shrink(image, rows: tuple, columns: tuple):
 class Textures:
     """The card's textures, read on first use. Color is sRGB except in the `linear` textures.
 
-    A texture repeats unless `clamped` names it or `wraps` gives its u and v axes a `repeat`,
-    `clamp` or `mirror` each.
+    A texture repeats on both axes by default. The ones in `clamped` are clamped on both, and
+    `wraps` sets the u and the v axis of a texture separately to `repeat`, `clamp` or `mirror`.
     """
 
     def __init__(
@@ -53,8 +54,8 @@ class Textures:
         self.loaded = {}
 
     def get(self, name: str, level: int = 0) -> rasterizer.Texture:
-        """A texture at one of its stored mip levels. A level past the last one gives the last, as
-        on a GPU."""
+        """Returns a texture at the given mip level, or at its last stored level if it has fewer,
+        like on a GPU."""
         if (name, level) not in self.loaded:
             with np.load(self.folder / f"{name}.npz") as stored:
                 last = min(level, len(stored.files) - 1)

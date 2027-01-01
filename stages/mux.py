@@ -12,7 +12,7 @@ from utils.strings import translate
 
 
 def track_code(path: Path) -> str:
-    """Every intermediate's name ends in its channel number or subtitle language."""
+    """Returns the channel number or subtitle language at the end of a track's file name."""
     return path.stem.rpartition("_")[2]
 
 
@@ -40,10 +40,12 @@ def mux_args(
     default_audio: str,
     default_subtitle: str,
 ) -> list[str]:
-    """The caller puts the video input ahead of these. Fonts are only attached with subtitle
-    tracks, and `-f` is needed because the `.part` name does not tell ffmpeg the format."""
+    """Returns the ffmpeg arguments after the video input, which the caller adds in front. Fonts are
+    only attached with subtitle tracks. The format is set with `-f` since ffmpeg can't tell it from
+    the `.part` name."""
     if len(audio_files) == 1:
-        # Video_Reunion only has music, zxx marks it as such.
+        # Only the Video_Reunion files have a single track, which is music. zxx is the code for
+        # audio without a language.
         audio = [(audio_files[0], "zxx")]
     else:
         audio = [(path, AUDIO_LANGUAGES.get(track_code(path), "und")) for path in audio_files]
@@ -83,8 +85,8 @@ def mux_args(
             ]
         )
 
-    # Left to itself, ffmpeg picks a finer clock and then logs a cluster warning several times per
-    # second of video.
+    # Sets the file's clock to 1 ms (1,000,000 ns). With the finer one that ffmpeg picks by default,
+    # it logs a cluster warning several times per second of video.
     args.extend(["-timestamp_scale", "1000000"])
     args.extend(["-f", "matroska", str(output_file)])
     return args
@@ -100,7 +102,6 @@ def mux(
     default_audio: str,
     default_subtitle: str,
 ) -> None:
-    """Mux the lossless IVF video with the audio and subtitle tracks."""
     output_args = mux_args(
         output_file,
         ["-c", "copy"],

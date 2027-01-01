@@ -95,8 +95,9 @@ def process_subtitles(stem: str, folder: Path) -> list[Path]:
 
 
 def card_job(stem: str, opts: Options, folder: Path) -> CardJob | None:
-    """The name card to draw into a cutscene, in the --default-sub language. Its text is sized
-    and placed for the game font, and in a fallback font it would sit wrong against the emblem."""
+    """Returns the name card to draw into a cutscene, in the --default-sub language. Returns None if
+    the cutscene has no card or the game font is missing. The card needs that font since its text is
+    sized and placed for it."""
     card = find_card(stem)
     if card is None:
         return None
@@ -127,7 +128,8 @@ def encode_video(
     opts: Options,
     reporter: Reporter,
 ) -> bool | None:
-    """Returns whether the encode worked, or None when no option asks for one."""
+    """Returns whether the encode worked, or None if no option needs the whole video encoded.
+    --hard-sub only counts if there is a subtitle to burn in."""
     stem = video.stem
     burned_subtitle = None
     if opts.hard_sub:
@@ -153,7 +155,8 @@ def encode_video(
         default_audio=opts.default_audio,
         default_subtitle=opts.default_subtitle,
     )
-    # The filter's clip has 10 bits. Drawing at 8 bits can cause banding.
+    # A card also turns the filter on, since drawing it on the filter's 10-bit clip helps against
+    # banding.
     filtered = opts.vapoursynth or card is not None
     if encode(video, reporter, ffmpeg_args, filtered=filtered, upscale=opts.upscale, card=card):
         return True
@@ -192,11 +195,11 @@ def cleanup_files(created: list[Path], output_path: Path) -> None:
 
 
 def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -> str | None:
-    """Returns the status the `result` event carries, or None for a skipped file."""
+    """Returns the status for the `result` event, or None if the file was skipped."""
     stem = usm_file.stem
     log.info(translate("PROCESSING", name=usm_file.name))
-    # A skip is honored only for the file the last job_start named. A checkpoint ahead of it
-    # would let a late skip for the previous file skip this one.
+    # The checkpoint comes after job_start, which tells the reporter which file is running. A late
+    # skip for the previous file doesn't match the new one and gets dropped.
     reporter.event("job_start", file=usm_file.name, stem=stem)
     reporter.checkpoint()
 
@@ -218,7 +221,8 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
 
     usm = USM(usm_file, key, nonce)
     output_path.mkdir(exist_ok=True)
-    # A killed ffmpeg can leave a broken file that --skip-existing would mistake for a finished one.
+    # The video gets its final name once it's finished, so that --skip-existing ignores a broken
+    # file left behind by a killed ffmpeg.
     partial_mkv = output_path / f"{stem}.mkv.part"
     created = [partial_mkv]
     try:
@@ -256,7 +260,7 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
                 log.warning(translate("ENCODE_FALLBACK", stem=stem))
                 status = "encode_failed"
                 if sound:
-                    # The lossless copy has no card, and its dubs should not play the card's sound.
+                    # The card couldn't be added, so the dubs are converted again without its sound.
                     convert_audio(sound=None)
             mux(
                 spliced or video,
@@ -268,13 +272,13 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
                 default_subtitle=opts.default_subtitle,
             )
         reporter.checkpoint()
-    # Plain Exception doesn't cover Ctrl+C to stop a console run.
+    # Catches BaseException to also clean up after Ctrl+C, which is how a console run is stopped.
     except BaseException:
         if not opts.no_cleanup:
             cleanup_files(created, output_path)
         raise
 
-    # The video is finished and must exist during cleanup when it cannot be renamed.
+    # Takes the finished video off the cleanup list so that it isn't deleted when the rename fails.
     created.remove(partial_mkv)
     try:
         partial_mkv.replace(final_mkv)

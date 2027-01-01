@@ -8,17 +8,17 @@ from itertools import pairwise
 
 import pytest
 
+
+# The tests expect English on any machine. Some modules translate texts when they are imported, so
+# the language is set before the imports below.
+os.environ["CHARLOTTE_LANG"] = "en-US"
+
 import resources.fonts
 import resources.keys
 import resources.subtitles
 import utils.ffmpeg
 
 from utils.reporter import Reporter, Task
-
-
-# The tests expect English on any machine. This is set at import and not in a fixture, because
-# importing main translates its help texts before any fixture runs.
-os.environ["CHARLOTTE_LANG"] = "en-US"
 
 
 def chunk(
@@ -30,7 +30,7 @@ def chunk(
 
 
 def video_header(nonce: int | None = None) -> bytes:
-    """A VIDEO_HDRINFO chunk, carrying the nonce column 7.1 added when one is given."""
+    """A VIDEO_HDRINFO chunk. When `nonce` is given, it also has the nonce column that 7.1 added."""
     columns = [("width", 0x54, struct.pack(">I", 1920))]
     if nonce is not None:
         columns.append(("nonce", 0x56, struct.pack(">Q", nonce)))
@@ -78,7 +78,7 @@ def require_in_ffmpeg(listing: str, names: tuple[str, ...]) -> None:
 
 
 def require_filters(*names: str) -> None:
-    """Skips a test that runs the bundled ffmpeg when it is missing or lacks one of the filters."""
+    """Skips the test when the bundled ffmpeg is missing or lacks one of the filters."""
     require_in_ffmpeg("-filters", names)
 
 

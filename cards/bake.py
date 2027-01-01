@@ -16,9 +16,10 @@ from utils.strings import translate
 
 @dataclass(frozen=True)
 class CardJob:
-    """The burned script goes into `scripts`, a folder the pipeline's cleanup removes. The worker
-    reads neither the sound, which the pipeline mixes into the dubs before the encode, nor the
-    frames the card covers, which `stages/splice.py` needs."""
+    """What the encode worker needs to draw a card. The worker writes the card's ASS script to
+    `scripts`, a folder that the pipeline's cleanup removes. The last two fields are used outside
+    the worker. The pipeline mixes `sound` into the dubs, and `stages/splice.py` re-encodes the
+    section around `frames`, which are the frames the card covers."""
 
     stem: str
     language: str
@@ -31,8 +32,9 @@ class CardJob:
 class Burns:
     """The card's text burned over black and over white, by an ffmpeg process each.
 
-    The burns arrive in frame order but `bake` asks for them out of order. A frame read ahead waits
-    as bytes because floats would take 4x the memory.
+    The burns arrive in frame order and `bake` asks for them out of order, so frames that are read
+    ahead are kept until they are needed. They are stored as bytes, which take a quarter of the
+    memory of floats.
     """
 
     def __init__(self, job: CardJob, script: str, first: int, count: int, size: tuple):
@@ -53,11 +55,11 @@ class Burns:
         )
         command = [
             str(ffmpeg_path()), "-v", "error",
-            # The events are timed in the video's own times.
+            # Starts the frames at the card's time in the video, like the events in the script.
             "-itsoffset", f"{first / FPS:.6f}",
             "-f", "yuv4mpegpipe", "-i", "pipe:0",
             "-vf", graph,
-            # Without it ffmpeg fills the time before the offset with copies of the first frame.
+            # Keeps ffmpeg from filling the time before the offset with copies of the first frame.
             "-fps_mode", "passthrough",
             "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
         ]  # fmt: skip
@@ -80,7 +82,7 @@ class Burns:
                 for _ in range(self.count):
                     stdin.write(frame)
         except OSError:
-            # The process ended early, and the reader reports why.
+            # The process ended early, and next_burn reports why.
             pass
 
     def next_burn(self, process: subprocess.Popen):
@@ -93,7 +95,8 @@ class Burns:
         return np.frombuffer(raw, np.uint8).reshape(self.height, self.width, 3)
 
     def frame(self, index: int) -> tuple:
-        """The text over black and over white. Each frame can be asked for only once."""
+        """Returns a frame's text over black and over white. Each frame can only be asked for
+        once."""
         with self.lock:
             while index not in self.waiting:
                 self.waiting[self.read] = [self.next_burn(process) for process in self.processes]
@@ -103,8 +106,8 @@ class Burns:
 
 
 def limit_cache(clip: vs.VideoNode) -> vs.VideoNode:
-    """VapourSynth caches up to 20 frames of a clip by default. The clips here only need 2, so
-    limiting all of them saves over 1 GB of memory while a card is drawn."""
+    """Limits the clip's cache to 2 frames, which is enough for the clips here. VapourSynth caches
+    up to 20 by default, and the limit saves over 1 GB of memory in total while a card is drawn."""
     vs.core.std.SetVideoCache(clip, mode=1, fixedsize=1, maxsize=2)
     return clip
 
@@ -112,9 +115,10 @@ def limit_cache(clip: vs.VideoNode) -> vs.VideoNode:
 def to_video(rgb: vs.VideoNode, target: vs.VideoFormat) -> vs.VideoNode:
     """Converts the RGB clip back to the video's format, which stores color at half size.
 
-    Shrinking the color once blurs fine red art such as Rerir's thorn line. Each round scales the
-    small color up again like a player would, and corrects it by what is missing. After eight rounds
-    the color outside the card is back to what it was.
+    Fine red art such as Rerir's thorn line gets blurry when its color is shrunk. To bring some of
+    the detail back, we correct the half-size color in eight rounds. Each round scales it up like a
+    player would and adds what is missing compared to the full-size color. This also brings the
+    color outside the card back to almost what it was before the conversion.
     """
     core = vs.core
     full = limit_cache(core.resize.Bicubic(rgb, format=vs.YUV444PS, matrix_s="170m"))
@@ -150,10 +154,11 @@ def bake(clip: vs.VideoNode, job: CardJob) -> vs.VideoNode:
             np.copyto(np.asarray(out[plane]), drawn[..., plane])
         return out
 
-    # A single ModifyFrame draws 1 frame at a time and leaves most of the processor idle.
+    # A ModifyFrame draws one frame at a time, so we deal the frames out to one per thread to keep
+    # the whole processor busy.
     drawers = [vs.core.std.ModifyFrame(rgb, rgb, draw) for _ in range(vs.core.num_threads)]
     for drawer in drawers:
-        # VapourSynth would cache these frames even though FrameEval asks for each only once.
+        # Turns off the cache, since FrameEval asks for each of these frames once.
         vs.core.std.SetVideoCache(drawer, mode=0)
     drawn = vs.core.std.FrameEval(rgb, lambda n: drawers[n % len(drawers)])
     return clip[:first] + to_video(drawn, clip.format) + clip[last:]

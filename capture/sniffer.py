@@ -10,10 +10,10 @@ lazy from utils.reporter import Reporter
 
 PORTS = (22101, 22102)
 
-# The game never resends a segment it received, even when the capture missed it. A gap still
-# open after this long is skipped.
+# A gap in the segments is skipped after this many seconds. The game doesn't resend a segment that
+# only the capture missed.
 GAP_SECONDS = 3.0
-# +/- 10s search
+# The client's clock is searched up to 10 s before and after the server's timestamp.
 SESSION_WINDOW_MS = 10_000
 RECOVERY_TRIES = 3
 
@@ -26,9 +26,10 @@ class Command:
 
 
 class Kcp:
-    """Segment header is 24 bytes + token after `conv` + 4 unknown bytes before the data.
-    Only segments with `cmd` 81 carry data, others are acknowledgments and window probes.
-    Repeated segments are dropped by sequence number."""
+    """Puts the messages of one direction back together from their KCP segments. A segment has KCP's
+    usual 24-byte header with a 4-byte token added after `conv`, and then 4 unknown bytes before the
+    data. Only segments with `cmd` 81 carry data, while the others are acknowledgments and window
+    probes. Repeated segments are dropped by their sequence number."""
 
     def __init__(self, conv: int):
         self.conv = conv
@@ -74,7 +75,9 @@ class Kcp:
         return messages
 
     def skip_gap(self):
-        """Drops the message the gap fell in, up to the first pending segment with `frg` 0."""
+        """Drops everything up to the first pending segment with `frg` 0, which is the last segment
+        of a message. That is usually the message with the gap. If the gap is at the end of its
+        message, the next message is dropped too, and both are counted as one."""
         ends = [sn for sn, (frg, _) in self.pending.items() if frg == 0]
         if not ends:
             return
@@ -112,8 +115,8 @@ class Sniffer:
         self.tried = 0
 
     def report_unrecovered(self):
-        """Reports a connection that ended, or a capture that stopped, still waiting for its
-        session key."""
+        """Reports an error when the connection or the capture ended while messages were still
+        waiting for the session key."""
         if not self.waiting or self.session or self.dead:
             return
         if self.seeds:
@@ -135,8 +138,8 @@ class Sniffer:
         if src not in PORTS and dst not in PORTS:
             return []
         from_server = src in PORTS
-        # Packets of 20 bytes or less are handshakes. The client's opening one holds 255 in its
-        # first 4 bytes.
+        # Starts over when a new login begins. Packets of 20 bytes or less are handshakes, and the
+        # client opens a connection with one that has 255 in its first 4 bytes.
         if len(payload) <= 20:
             if int.from_bytes(payload[:4]) == 0xFF:
                 self.report_unrecovered()
@@ -163,13 +166,13 @@ class Sniffer:
         return commands
 
     def decrypt(self, message: bytes, from_server: bool) -> list[Command]:
-        # Messages shorter than framing size (12) parses under no key, which would only pick a wrong
-        # dispatch key or waste a recovery try.
+        # Skips a message shorter than the 12 bytes of framing to keep it from picking a wrong
+        # dispatch key or using up a recovery try.
         if self.dead or len(message) < FRAMING_SIZE:
             return []
         if self.key is None:
-            # gi.json lists each dispatch key under its first two bytes. The first message gives
-            # them away, because every message starts with the same magic.
+            # gi.json lists the dispatch keys by their first two bytes. Every message starts with
+            # the magic, so we get those bytes by XORing the start of the message with the magic.
             key_id = int.from_bytes(xor(message[:2], MAGIC_START))
             self.key = self.dispatch_keys.get(key_id)
             if self.key is None:
@@ -186,21 +189,22 @@ class Sniffer:
             if self.waiting and self.seeds:
                 commands += self.recover()
             return commands
-        # Under the session key, a bad message lost a part, and the ones after it still decrypt.
+        # With the session key known, a message that doesn't decrypt has lost a part. It is only
+        # counted, because the ones after it still decrypt.
         if self.session:
             self.broken += 1
             return []
 
-        # No key decrypts this message yet and waits until the session key is found.
-        # A whole login should be about 2 MB.
+        # No key decrypts this message yet, so it waits until the session key is found. The limit of
+        # 32 MB is well above a whole login, which should be about 2 MB.
         if self.waiting_bytes + len(message) <= 32 * 2**20:
             self.waiting.append((message, from_server))
             self.waiting_bytes += len(message)
         return self.recover() if self.seeds else []
 
     def recover(self) -> list[Command]:
-        """Tries up to RECOVERY_TRIES waiting messages, because one that lost a part finds no
-        key."""
+        """Searches for the session key with up to RECOVERY_TRIES waiting messages, in case one of
+        them lost a part and can't lead to the key."""
         while self.tried < min(len(self.waiting), RECOVERY_TRIES):
             message, _ = self.waiting[self.tried]
             self.tried += 1

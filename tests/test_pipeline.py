@@ -43,7 +43,8 @@ def write_subtitle(stem, lang, text=SRT):
 
 
 def make_keys(reporter, monkeypatch, data, upstream=None):
-    """A real Keys over `data` on disk, reaching a fake upstream that serves `upstream`."""
+    """Writes `data` to keys.json and returns a real Keys that reads it, with a fake upstream that
+    serves `upstream`."""
     (resources.keys.app_root() / "keys.json").write_bytes(orjson.dumps(data))
 
     def fetch():
@@ -99,9 +100,10 @@ def make_run(tmp_path, chunks=None, **overrides):
 
 @pytest.fixture
 def stub_stages(monkeypatch):
-    """Every stage after demux is stubbed. The font subsetting still runs but gets no fonts.
-    That leaves one audio track and EN plus JP subtitles on disk. The encode writes its .part
-    whether or not it reports `ok`, the way a failing ffmpeg does."""
+    """Stubs every stage after demux except the font subsetting, which does nothing here because
+    it gets no fonts. The stubs leave one audio track and EN plus JP subtitles on disk. The encode
+    writes its .part even when `ok` is False, just as a failing ffmpeg leaves a partial file
+    behind."""
     calls = SimpleNamespace(
         ok=True, sounds=[], encode=None, spliced_card=None, mux=None, mux_error=None
     )
@@ -141,9 +143,6 @@ def stub_stages(monkeypatch):
     return calls
 
 
-# --- probe ---
-
-
 def test_probe_reports_available(tmp_app_root, reporter, monkeypatch):
     write_subtitle("Cs_A", "EN")
     write_subtitle("Cs_A", "JP")
@@ -174,8 +173,8 @@ def test_probe_reports_missing_when_upstream_has_nothing(tmp_app_root, reporter,
 
 
 def test_probe_picks_up_an_accepted_upstream_update(tmp_app_root, reporter, monkeypatch):
-    """This is why probe goes through Keys. A stem the local file misses is reported with its
-    key and version once the update is accepted, without a second probe run."""
+    """A stem that is missing from the local keys.json gets its key and version as soon as the user
+    accepts the update, because probe looks stems up through Keys."""
     reporter.answer = True
     keys = make_keys(reporter, monkeypatch, {"list": []}, upstream=KEYS_DATA)
 
@@ -206,9 +205,6 @@ def test_probe_of_the_stream_cipher_needs_its_own_keys(
     assert data["key"] is key
     assert data["stream_cipher"] is True
     assert reporter.prompts == []
-
-
-# --- cancel and key fallback ---
 
 
 class StopDuringDemux(FakeReporter):
@@ -284,7 +280,6 @@ def test_stream_cipher_without_its_keys_is_skipped(tmp_path, reporter):
 def test_stream_cipher_decrypts_with_the_keys_of_its_group(
     stub_stages, tmp_path, reporter, monkeypatch
 ):
-    """The nonce comes from the video header and the frame time from each chunk header."""
     nonce, frame_time = 0x0102030405060708, 0x21
     audio_key = 5281416956962385
     iv = nonce.to_bytes(8, "big") + frame_time.to_bytes(4, "big") + bytes(4)
@@ -311,9 +306,6 @@ def test_stream_cipher_decrypts_with_the_keys_of_its_group(
     assert audio_keys == [audio_key]
 
 
-# --- full run: output layout and cleanup ---
-
-
 def test_run_writes_mkv_and_clears_intermediates(stub_stages, tmp_path, reporter):
     usm_file, opts, keys = make_run(tmp_path)
 
@@ -331,8 +323,8 @@ def test_run_writes_mkv_and_clears_intermediates(stub_stages, tmp_path, reporter
 
 @pytest.mark.parametrize("error", [CharlotteError("Muxing failed"), OSError("disk full")])
 def test_failure_leaves_no_mkv_and_clears_intermediates(stub_stages, tmp_path, reporter, error):
-    """A mux that dies mid-write leaves a truncated file behind, and it must not land where
-    --skip-existing would take it for a finished one."""
+    """A mux that fails partway leaves a truncated file behind. --skip-existing treats an existing
+    .mkv as finished, so the truncated file must not get that name."""
     stub_stages.mux_error = error
     usm_file, opts, keys = make_run(tmp_path)
 
@@ -383,7 +375,8 @@ def test_flat_lifts_the_mkv_and_drops_the_work_dir(stub_stages, tmp_path, report
     ids=["nested", "flat"],
 )
 def test_skip_existing_stops_before_the_key_lookup(tmp_path, reporter, flat, existing):
-    """-se is a resume switch, and a missing key must not turn a skip into a failure."""
+    """--skip-existing is there to resume a batch, so a file that is already finished must not be
+    reported as missing its key."""
     usm_file, opts, _ = make_run(tmp_path, skip_existing=True, flat=flat)
     existing = tmp_path / "out" / existing
     existing.parent.mkdir(parents=True, exist_ok=True)
@@ -395,12 +388,7 @@ def test_skip_existing_stops_before_the_key_lookup(tmp_path, reporter, flat, exi
     assert existing.read_bytes() == b"already here"
 
 
-# --- hard-sub ---
-
-
 def test_hard_sub_burns_the_default_language_with_no_soft_tracks(stub_stages, tmp_path, reporter):
-    """The encode's ffmpeg gets the audio but no subtitle inputs and writes a .part that
-    becomes the final .mkv, with no second mux."""
     usm_file, opts, keys = make_run(tmp_path, hard_sub=True, default_subtitle="JP")
 
     process_usm(usm_file, opts, keys, reporter)
@@ -439,9 +427,6 @@ def test_hard_sub_without_the_default_language_skips_the_encode(
     assert stub_stages.mux is not None
 
 
-# --- upscale ---
-
-
 def test_upscale_alone_encodes_without_the_filter(stub_stages, tmp_path, reporter):
     usm_file, opts, keys = make_run(tmp_path, upscale=2160)
 
@@ -452,12 +437,10 @@ def test_upscale_alone_encodes_without_the_filter(stub_stages, tmp_path, reporte
     assert stub_stages.mux is None
 
 
-# --- effect cards ---
-
-
 @pytest.fixture
 def effect_card(monkeypatch):
-    """The subsetter cannot open these fonts, because they are names only."""
+    """Gives Cs_Test a name card and stubs the font subsetting, because the font files in these
+    tests don't exist."""
     sound = CardSound(Path("Sound.flac"), 110.129, 0.74)
     card = SimpleNamespace(first=20, frames=[[]] * 10, sound=sound)
     monkeypatch.setattr(pipeline, "find_card", lambda stem: card if stem == "Cs_Test" else None)
@@ -498,8 +481,8 @@ def test_effect_cards_and_hard_sub_share_one_encode(stub_stages, effect_card, tm
 def test_effect_card_is_not_drawn_without_its_font(
     stub_stages, effect_card, tmp_path, reporter, monkeypatch, caplog
 ):
-    """With nothing else asking for an encode, the cutscene stays lossless and its
-    dubs do not get the card's sound."""
+    """Without the card, nothing here needs an encode, so the cutscene stays lossless. Its dubs
+    don't get the card's sound either."""
     monkeypatch.setattr(pipeline, "encode", forbid_call)
     monkeypatch.setattr(pipeline, "splice_card", forbid_call)
     usm_file, opts, keys = make_run(tmp_path, effect_cards=True, fonts=[tmp_path / "ja-jp.ttf"])
@@ -514,7 +497,8 @@ def test_effect_card_is_not_drawn_without_its_font(
 def test_failed_card_splice_takes_the_card_sound_out_again(
     stub_stages, effect_card, tmp_path, reporter
 ):
-    """The lossless copy shows no card, and the dubs already hold its sound by then."""
+    """The dubs already have the card's sound when the splice fails. They are converted again
+    without it, because the lossless copy has no card."""
     stub_stages.ok = False
     font = tmp_path / "font" / "zh-cn.ttf"
     usm_file, opts, keys = make_run(tmp_path, effect_cards=True, fonts=[font])
@@ -529,8 +513,8 @@ def test_failed_card_splice_takes_the_card_sound_out_again(
 def test_failed_encode_of_a_card_names_each_fallback(
     stub_stages, effect_card, tmp_path, reporter, caplog
 ):
-    """The splice still runs after a failed encode, and the video only goes lossless when that
-    fails too."""
+    """After a failed encode, we try to splice in the card. If that fails too, the video is muxed
+    losslessly."""
     stub_stages.ok = False
     font = tmp_path / "font" / "zh-cn.ttf"
     usm_file, opts, keys = make_run(tmp_path, effect_cards=True, vapoursynth=True, fonts=[font])
@@ -545,8 +529,8 @@ def test_failed_encode_of_a_card_names_each_fallback(
 
 
 def test_failed_encode_falls_back_to_soft_subtitles(stub_stages, tmp_path, reporter):
-    """The lossless copy with every language as a soft track is still a usable output. The
-    fallback mux therefore runs like any other run and leaves no .part behind."""
+    """The lossless copy has all languages as soft tracks and is still usable, so it becomes the
+    final .mkv like in any other run."""
     stub_stages.ok = False
     usm_file, opts, keys = make_run(tmp_path, hard_sub=True)
 
@@ -560,7 +544,8 @@ def test_failed_encode_falls_back_to_soft_subtitles(stub_stages, tmp_path, repor
 
 
 def test_batch_names_the_files_whose_encode_failed(stub_stages, tmp_path, reporter, caplog):
-    """The .mkv exists either way, and an overnight batch would otherwise look like it worked."""
+    """Files whose encode failed still get a lossless .mkv. The batch lists them at the end to make
+    the failures easy to spot."""
     stub_stages.ok = False
     usm_file, opts, keys = make_run(tmp_path, vapoursynth=True)
 
@@ -574,12 +559,9 @@ def test_batch_names_the_files_whose_encode_failed(stub_stages, tmp_path, report
     ]
 
 
-# --- subtitles ---
-
-
 def test_empty_subtitle_named_not_converted(tmp_app_root, out_dir, caplog):
-    """Upstream ships zero-byte .srt files for languages a cutscene was never localized into.
-    Naming them keeps the run from looking like it lost a track."""
+    """Upstream ships zero-byte .srt files for languages a cutscene wasn't localized into. The log
+    names these languages to explain why their tracks are missing."""
     write_subtitle("Cs_A", "DE")
     write_subtitle("Cs_A", "EN", text="")
 
@@ -590,8 +572,8 @@ def test_empty_subtitle_named_not_converted(tmp_app_root, out_dir, caplog):
 
 
 def test_unparseable_subtitle_warned_apart_from_empty_ones(tmp_app_root, out_dir, caplog):
-    """A non-empty file that yields no dialogue gets its own warning, because listing it
-    alongside the untranslated ones would mislead."""
+    """A file with text but no dialogue that we can parse gets its own warning. The list of empty
+    subtitles is for languages that weren't translated."""
     write_subtitle("Cs_A", "EN", text="nothing that parses")
 
     assert process_subtitles("Cs_A", out_dir) == []
@@ -617,11 +599,9 @@ def test_one_bad_subtitle_does_not_sink_the_rest(tmp_app_root, out_dir, monkeypa
     assert "Failed to process Cs_A_DE.srt: locked" in caplog.text
 
 
-# --- key recovery ---
-
-
 def test_crack_reports_key_and_video_key(tmp_app_root, reporter, monkeypatch):
-    """videoKey is the keys.json half, the combined key minus the filename hash."""
+    """videoKey is the part of the key that keys.json stores, which is the combined key minus the
+    filename key."""
     combined = (calculate_key_from_filename("Cs_A") + 777) & 0xFFFFFFFFFFFFFF
     monkeypatch.setattr(pipeline, "crack_key", lambda f, r: Recovery(DecryptionKey(combined), ""))
 
@@ -673,8 +653,8 @@ def test_crack_batch_carries_on_past_a_failed_file(
 
     crack_all([tmp_app_root / "Cs_Bad.usm", tmp_app_root / "Cs_A.usm"], reporter)
 
-    # crack_all opens a job_start per file like process_usm does, because the GUI attaches
-    # progress to the last one.
+    # crack_all sends a job_start per file like process_usm does, because the GUI attaches progress
+    # to the file that the latest job_start named.
     assert [kind for kind, _ in reporter.events] == [
         "job_start",
         event[0],

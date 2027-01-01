@@ -66,8 +66,8 @@ def strings() -> dict[str, str]:
     return {key: translated.get(key) or english[key] for key in english}
 
 
-# The placeholders are filled by a regex rather than str.format, because a translation is outside
-# text and str.format would follow "{error.__class__}" into the value's attributes.
+# Fills the placeholders with a regex. str.format isn't safe for translations from outside
+# contributors, since they could read a value's attributes with "{error.__class__}".
 def translate(key: str, /, **values: object) -> str:
     def fill(match: re.Match) -> str:
         name = match.group(1)

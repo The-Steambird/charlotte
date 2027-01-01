@@ -33,8 +33,8 @@ def lookups() -> list[ast.Call]:
     return calls
 
 
-# The GUI's build catches a wrong key or argument because it generates a member per key. Here
-# nothing would until that message comes up.
+# A wrong key or argument only shows up once its message is needed, so this test looks for them in
+# the source.
 def test_every_lookup_names_an_english_key_with_its_placeholders():
     used = set()
     for call in lookups():
@@ -58,8 +58,8 @@ def test_translations_keep_the_english_keys_and_placeholders():
 
 
 def test_a_translation_falls_back_to_english_key_by_key(monkeypatch):
-    """Every other test runs in English, and this is the only run that builds the strings of
-    another language. A crash there would hit those users when main.py imports."""
+    """Charlotte already needs the strings when main.py is imported, so it also has to work with an
+    incomplete translation. Most other tests run in English and don't cover this."""
     japanese = load("ja-JP")
 
     def load_with_gaps(language):

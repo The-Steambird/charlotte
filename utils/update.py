@@ -181,7 +181,6 @@ def bundle_targets(archive: zipfile.ZipFile, folder: Path) -> list[tuple[str, Pa
 
 
 def dropped_files(folder: Path, targets: list[tuple[str, Path]]) -> set[Path]:
-    """The files in bin/ that the new release no longer has."""
     bin_folder = folder.resolve() / "bin"
     current = {path for path in bin_folder.rglob("*") if path.is_file() and path.suffix != ".old"}
     new = {target for _, target in targets}
@@ -220,11 +219,12 @@ def install_bundle(bundle: Path, folder: Path) -> None:
 
     with archive:
         targets = bundle_targets(archive, folder)
-        # The version goes last so that a killed install is offered the update again.
+        # pyproject.toml contains the version and goes last. After an install that got killed
+        # halfway, the engine still reports the old version and offers the update again.
         targets.sort(key=lambda item: item[1].name == "pyproject.toml")
         installed = []
-        # importlib.metadata keeps bin/base_library.zip open, and it can't be renamed until the
-        # cached object is garbage collected.
+        # importlib.metadata keeps bin/base_library.zip open. Clearing its cache and collecting the
+        # garbage closes the zip so that it can be renamed.
         importlib.invalidate_caches()
         gc.collect()
         try:
@@ -267,7 +267,7 @@ def apply_update(info: UpdateInfo, reporter: Reporter) -> None:
 
 def run_update(reporter: Reporter, json_mode: bool) -> None:
     info = report_update(reporter)
-    # From source there is no exe to replace.
+    # There is no exe to replace when running from source.
     if not (info.available and getattr(sys, "frozen", False)):
         return
 

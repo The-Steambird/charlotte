@@ -6,8 +6,9 @@ use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
-/// A shader's keywords, textures and values as the game's material stores them, beside what the
-/// particle or Unity Image passes to the shader.
+/// What a shader reads. The keywords, textures and values come from the game's material, and a draw
+/// can replace the `_MainTex` and single values. `streams` and `color` come from the particle or
+/// Unity Image.
 pub struct Material<'a, 'py> {
     pub keywords: &'a Bound<'py, PyList>,
     pub textures: &'a Bound<'py, PyDict>,
@@ -39,7 +40,9 @@ impl Material<'_, '_> {
         required(self.values, name)?.extract()
     }
 
-    /// `_NoiseMaskTex` has no `UVSwitch` or `UVRandomToggle`.
+    /// A value, or 0 if the material doesn't have it. For example, `_NoiseMaskTex` is read as a
+    /// `ParticleTexture` like the others, but materials have no `_NoiseMaskTexUVSwitch` or
+    /// `_NoiseMaskTexUVRandomToggle` for it.
     pub fn number_or_zero(&self, name: &str) -> PyResult<f64> {
         self.values
             .get_item(name)?
@@ -58,7 +61,6 @@ impl Material<'_, '_> {
         Ok(self.number(name)? as usize)
     }
 
-    /// The first `COUNT` numbers of a value.
     pub fn numbers<const COUNT: usize>(&self, name: &str) -> PyResult<[f64; COUNT]> {
         first_numbers(self.values, name)
     }
@@ -95,7 +97,6 @@ impl Material<'_, '_> {
             .ok_or_else(|| PyKeyError::new_err(name.to_owned()))
     }
 
-    /// How far a texture has scrolled.
     pub fn scroll(&self, texture: &str) -> PyResult<[f64; 2]> {
         Ok([
             self.number(&format!("{texture}_Uspeed"))? * self.time,

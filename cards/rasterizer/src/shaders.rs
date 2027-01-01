@@ -1,9 +1,11 @@
-//! The game's UI and particle shaders.
+//! The game's UI and particle shaders, ported to Rust.
 //!
 //! Each port is one shader pass, worked out for one pixel at a time. Its `new` reads the material,
-//! and its `pixel` gives the light times its alpha and the alpha the blend takes. A port's comment
-//! names the options it leaves out. namecards refuses to export a material that turns one of them
-//! on, apart from the soft particles of `SceneOneChannelParticle` and the alpha clip of `UiUvMove`.
+//! and its `pixel` returns the light already multiplied by its alpha, and then the alpha that the
+//! blend uses. A port's comment names the options it leaves out. namecards refuses to export a
+//! material that turns one of them on, with three exceptions: the soft particles of
+//! `SceneOneChannelParticle`, the alpha clip of `UiUvMove` and the edge texture of a
+//! `DissolveParticle` whose edge has no width.
 
 use std::sync::Arc;
 
@@ -16,7 +18,7 @@ use pyo3::prelude::*;
 pub struct Pixel {
     pub u: f32,
     pub v: f32,
-    /// The alpha of the particle or Image there.
+    /// The alpha of the particle or Unity Image at this pixel.
     pub alpha: f32,
     /// The place on the screen, from 0 to 1 with y up.
     pub screen: [f32; 2],
@@ -60,15 +62,14 @@ fn clip(value: f32) -> f32 {
     value.clamp(0.0, 1.0)
 }
 
-/// The color a share of the way from `dark` to `light`.
 fn lerp(dark: [f32; 3], light: [f32; 3], share: f32) -> [f32; 3] {
     per_channel(|c| dark[c] + share * (light[c] - dark[c]))
 }
 
-/// What a UI shader puts on the screen. The blend's alpha is 0 for an additive material.
+/// What a UI shader puts on the screen, with a blend alpha of 0 for an additive material.
 ///
-/// The light is held to 1 before the alpha multiplies it, because the game draws its UI into an
-/// 8-bit target through the passes without `HDR` in their names.
+/// The light is limited to 1 before it is multiplied by the alpha. The game draws its UI through
+/// the passes without `HDR` in their names, and their 8-bit target cannot store more than 1.
 struct Output {
     additive: bool,
 }
@@ -120,7 +121,8 @@ impl Gain {
     }
 }
 
-/// How two masks join, by a toggle that adds them instead of multiplying.
+/// Joins a mask with another mask or with the base's opacity. The two are added when the material's
+/// toggle is on and multiplied otherwise.
 struct Join {
     adds: bool,
 }
@@ -141,9 +143,9 @@ impl Join {
     }
 }
 
-/// The opacity and the color that two switches pick from a texture. The first one counts alpha
-/// first and then red, green and blue. The second one counts RGB first and then each channel as a
-/// gray.
+/// The opacity and the color that two switches pick from a texture. The opacity's switch picks
+/// alpha at 0 and red, green and blue at 1 to 3. The color's switch picks RGB at 0 and a single
+/// channel as a gray from 1 on.
 struct Picks {
     alpha: usize,
     gray: Option<usize>,
@@ -170,7 +172,7 @@ impl Picks {
     }
 }
 
-/// A place in a texture, or Unity's white where the material leaves the texture empty.
+/// A place in a texture, or Unity's built-in white texture where the material has none.
 struct Texel<'a>(Option<(&'a Image, Spot)>);
 
 impl Texel<'_> {
@@ -183,7 +185,6 @@ impl Texel<'_> {
     }
 }
 
-/// A texture's scale and offset.
 struct Tiling {
     scale: [f32; 2],
     offset: [f32; 2],
@@ -207,7 +208,6 @@ impl Tiling {
     }
 }
 
-/// The flips, the swap and the clamps a material sets on one of its textures.
 struct Flips {
     u: bool,
     v: bool,
@@ -246,15 +246,16 @@ impl Flips {
     }
 }
 
-/// A texture moved by its scroll and `jitter` times the particle's random offset. The noise can
-/// shift it further. A material that leaves the texture empty may lack its options as well.
+/// A texture moved by its scroll, any noise and `jitter`, which is the particle's random offset
+/// times the material's toggle for that offset. `Moved` contains None for a texture that the
+/// material leaves empty, because such a texture has no `_TexelSize` for `Flips` to read.
 struct Moved(Option<Movement>);
 
 struct Movement {
     image: Arc<Image>,
     tiling: Tiling,
     flips: Flips,
-    /// The whole step without a shift.
+    /// How far the scroll and `jitter` move the texture when the noise doesn't shift it.
     still: [f32; 2],
     mirror: [f32; 2],
     scroll: [f32; 2],
@@ -303,8 +304,8 @@ impl Moved {
     }
 }
 
-/// One of UI_Dissolve_Common_Particle's textures. MirrorAdapt scales only the scroll here, and not
-/// the random offset or the noise's shift.
+/// One of UI_Dissolve_Common_Particle's textures. In this shader, MirrorAdapt only scales the
+/// scroll.
 struct ParticleTexture(Option<ParticlePlacement>);
 
 struct ParticlePlacement {
@@ -384,9 +385,9 @@ impl ParticleMask {
 
 /// miHoYo/UI/UI_Dissolve_Common_Particle's DEFAULT pass.
 ///
-/// `_MainTex` is an Image's sprite and reads white where there is none. Left out are the mip biases,
-/// the edge and dissolve mask textures, the base's blend modes and gamma toggle, and the mode of the
-/// direction dissolve.
+/// `_MainTex` is a Unity Image's sprite, or white without one. The port leaves out the mip biases,
+/// the edge texture, the dissolve's mask texture, the base's blend modes and gamma toggle, and the
+/// mode of the direction dissolve.
 struct DissolveParticle {
     noise: Option<ParticleNoise>,
     main: Option<Arc<Image>>,
@@ -418,7 +419,7 @@ struct ParticleBase {
     alpha_brightness: f32,
 }
 
-/// A base whose color is lerped between two by one channel.
+/// A base whose color is lerped between two colors by one channel of its texture.
 struct LerpedBase {
     channel: usize,
     offset: f32,
@@ -432,7 +433,8 @@ struct ParticleDissolve {
     channel: usize,
     noise: f32,
     inverted: bool,
-    /// The direction the dissolve runs in, and the texture's weight beside it.
+    /// The direction the dissolve runs in, and the texture's weight when it is blended with that
+    /// direction.
     direction: Option<([f32; 2], f32)>,
     threshold: Threshold,
     fade: f32,
@@ -441,7 +443,8 @@ struct ParticleDissolve {
     edge: [f32; 3],
 }
 
-/// Where a dissolve stands. The threshold runs past both ends to show no edge at progress of 0 or 1.
+/// The threshold that a dissolve compares its texture with. It rises with the dissolve's progress
+/// and runs past 0 and 1 so that no edge shows at the start or the end.
 enum Threshold {
     Fixed(f32),
     ByAlpha { span: f32, reach: f32 },
@@ -632,15 +635,16 @@ impl Port for DissolveParticle {
     }
 }
 
-/// One of the Dissolve_4Texs shaders' textures, moved by its scroll, the noise's shift and `jitter`
-/// times the particle's random offset.
+/// One of the Dissolve_4Texs shaders' textures. `jitter` is the material's toggle for moving it by
+/// the particle's random offset, or 0 for the base.
 fn four_texs_texture(material: &Material, texture: &str, jitter: f64) -> PyResult<Moved> {
     let random = material.stream::<2>("texcoord0_zw")?;
     let jitter = random.map(|value| jitter * value);
     Moved::new(material, texture, jitter)
 }
 
-/// The Dissolve_4Texs shaders' color, lerped between the material's or the particle's two.
+/// The Dissolve_4Texs shaders' color, lerped between two colors that come from the material or from
+/// the particle.
 struct FourTexsLerp {
     scaler: f32,
     dark: [f32; 3],
@@ -788,9 +792,12 @@ impl Port for Dissolve4Texs {
     }
 }
 
-/// miHoYo/UI/Particle/Dissolve_4Texs_Remap's first pass, its plain one.
+/// The first pass of miHoYo/UI/Particle/Dissolve_4Texs_Remap, which the game uses to draw into its
+/// 8-bit target.
 ///
-/// It is `Dissolve4Texs` with the particle's alpha remapped. The noise and the mask are left out.
+/// Works like `Dissolve4Texs` with two differences. The particle's alpha is doubled, and the base's
+/// alpha is multiplied in after the dissolve's edge is worked out. The noise and the mask are left
+/// out.
 struct Dissolve4TexsRemap {
     dissolve: Moved,
     dissolve_channel: usize,
@@ -845,8 +852,8 @@ impl Port for Dissolve4TexsRemap {
 /// miHoYo/UI/Particle/UVmove_2Mask's MAIN pass. TEXCOORD1's x and y are the particle's random
 /// offset.
 ///
-/// The alpha clip is left out, and so is the depth glow, because a `_DepthBrightnessThrshold` of 0
-/// makes it 0 in the game too.
+/// The alpha clip and the depth glow are left out. The exported materials all have a
+/// `_DepthBrightnessThrshold` of 0, which turns the glow off in the game.
 struct UvMove2MaskParticle {
     noise: Option<UvMoveNoise>,
     masks: [UvMoveMask; 2],
@@ -876,7 +883,8 @@ struct UvMoveMask {
 }
 
 impl UvMoveMask {
-    /// `texture` is the name of the mask's texture. Its other options go by `option`.
+    /// The material uses two name prefixes for a mask. `texture` is the one for its texture,
+    /// tiling, flips and MirrorAdapt, and `option` is the one for its scroll, channel and scaler.
     fn new(material: &Material, texture: &str, option: &str, noise: &str) -> PyResult<Self> {
         Ok(Self {
             texture: Moved::with_scroll(material, texture, material.scroll(option)?, [0.0; 2])?,
@@ -970,7 +978,7 @@ struct UvMoveNewParticle {
     output: Output,
 }
 
-/// This shader's noise. It scrolls without MirrorAdapt and is never flipped.
+/// `UvMoveNewParticle`'s noise, which has no flips and no MirrorAdapt.
 struct UnflippedNoise {
     image: Arc<Image>,
     tiling: Tiling,
@@ -1050,7 +1058,7 @@ impl Port for UvMoveNewParticle {
     }
 }
 
-/// miHoYo/UI/Particle/UVmove_TwoColor's MAIN pass. It never flips its base.
+/// miHoYo/UI/Particle/UVmove_TwoColor's MAIN pass, which reads its base without flips.
 ///
 /// The noise, the mask, the soft edge, the fade by distance and the random offsets are left out.
 struct UvMoveTwoColorParticle {
@@ -1097,7 +1105,8 @@ impl Port for UvMoveTwoColorParticle {
         let texel = Texel(Some((&self.image, spot)));
         let (shown, mut light) = self.picks.pick(&texel);
         if let Some([dark, bright]) = self.colors {
-            // A switch of 0 lerps by the red channel, as 1 does.
+            // Like in the game, this lerps by the channel that the color's switch picked. A switch
+            // at 0 picks RGB, and red is used then.
             light = lerp(dark, bright, light[0]);
         }
         let opacity = clip(shown * self.base_brightness * self.gain.apply(at.alpha));
@@ -1106,7 +1115,7 @@ impl Port for UvMoveTwoColorParticle {
     }
 }
 
-/// miHoYo/UI/Particle/OneChannel_New's MAIN pass. It doubles both the color and the alpha.
+/// miHoYo/UI/Particle/OneChannel_New's MAIN pass, which doubles both the color and the alpha.
 struct OneChannelParticle {
     image: Arc<Image>,
     tiling: Tiling,
@@ -1127,7 +1136,7 @@ struct OneChannelParticle {
 
 impl OneChannelParticle {
     fn new(material: &Material) -> PyResult<Self> {
-        // A switch of 4 reads white.
+        // Each of the two switches picks a channel, or white when it is 4.
         let color_channel = material.switch("_BaseTexColorChannelSwitch")?;
         let alpha_channel = material.switch("_BaseTexAlphaChannelSwitch")?;
         let two_colors = material.number("_UseCustom2ColorToggle")? == 1.0;
@@ -1176,8 +1185,9 @@ impl Port for OneChannelParticle {
 
 /// miHoYo/Particles/OneChannel_New's MAIN pass, the scene's version of `OneChannelParticle`.
 ///
-/// The light probes are left out, and so is the soft particles' fade near the scene's depth.
-/// Nothing shows what depth a cutscene leaves there, and the recording has to judge it.
+/// The light probes and the soft particles' fade near the scene's depth are left out. We don't
+/// know the scene's depth during a cutscene, so the recording has to show whether a card needs the
+/// fade.
 struct SceneOneChannelParticle {
     particle: OneChannelParticle,
     alpha: f32,
@@ -1200,9 +1210,10 @@ impl Port for SceneOneChannelParticle {
 
 /// miHoYo/UI/Base's DEFAULT pass.
 ///
-/// `color` is the Image's encoded back to sRGB, as the vertex program passes it on. Left out are
-/// the material's `_Color`, the clip rect and `_TextureSampleAdd`, which the canvas sets only for
-/// alpha-only textures.
+/// `color` is the Unity Image's color, already encoded back to sRGB like in the game's vertex
+/// program, which uses the curve's power of 1/2.4 everywhere and leaves out its straight segment.
+/// The material's `_Color`, the clip rect and `_TextureSampleAdd` are left out. The canvas only
+/// sets `_TextureSampleAdd` for alpha-only textures.
 struct UiBase {
     main: Arc<Image>,
     color: [f32; 3],
@@ -1233,8 +1244,10 @@ impl Port for UiBase {
 
 /// Unity's built-in UI/Default shader.
 ///
-/// It is modeled on `UiBase` and unchecked, because the probe dumps hold no built-in shader.
-/// `color` is the Image's as stored, because Rerir's Shadow matched the recording only that way.
+/// The dumps of the game's shaders in namecards don't include the built-in ones. This port is
+/// modeled on `UiBase` and hasn't been checked against the game's own program. Here, `color` is the
+/// Unity Image's color as stored, without the encoding that `UiBase` expects. The graphic named
+/// Shadow on Rerir's card only matched the recording this way.
 struct UiDefault {
     main: Arc<Image>,
     color: [f32; 3],
@@ -1261,9 +1274,10 @@ impl Port for UiDefault {
 
 /// miHoYo/UI/UI_UVMove's DEFAULT pass with both masks.
 ///
-/// `color` is the Image's raised back by 1/2.4, as the vertex program passes it on. Only the second
-/// mask scrolls by the fraction of its speed times the time. The noise, the random offsets, the
-/// material's `_Color` and the clip of alphas below 0.001 are left out.
+/// `color` is the Unity Image's color, already encoded back to sRGB like in `UiBase`. Both masks
+/// scroll by their own speed times the time, and the second one uses just the fractional part of
+/// that. The noise, the random offsets, the material's `_Color` and the clip of alphas below 0.001
+/// are left out.
 struct UiUvMove {
     base: Moved,
     picks: Picks,
@@ -1328,10 +1342,11 @@ impl Port for UiUvMove {
     }
 }
 
-/// miHoYo/UI/RandomDistortion's DEFAULT pass, two layers of drifting noise in a sprite.
+/// miHoYo/UI/RandomDistortion's DEFAULT pass, which draws two layers of drifting noise in a sprite.
 ///
-/// `color` is the Image's raised back by 1/2.4, as the vertex program passes it on. The material's
-/// `_Color`, which that program multiplies in first, is left out.
+/// `color` is the Unity Image's color, already encoded back to sRGB like in `UiBase`. The port
+/// leaves out the material's `_Color`, which the game's vertex program multiplies in before the
+/// encoding.
 struct RandomDistortion {
     by_screen: bool,
     noise: Arc<Image>,
@@ -1444,7 +1459,8 @@ impl Port for RandomDistortion {
             .map(|placement| placement.apply(across, along));
         let [first, second] = self.layers.each_ref().map(|layer| {
             let [step_u, step_v] = layer.scroll;
-            // Both layers read both placements of the texture, and the second one drifts backwards.
+            // Each layer multiplies what it reads at the two placements of the texture, and the
+            // second placement drifts backwards.
             let shade = self.read_base(ahead, step_u + first_shift, step_v + first_shift)
                 * self.read_base(back, second_shift - step_u, second_shift - step_v);
             let shade = (shade + layer.offset).abs().max(1e-5);

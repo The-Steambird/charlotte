@@ -4,8 +4,9 @@ import vapoursynth as vs
 
 
 def upscale(clip: vs.VideoNode, height: int) -> vs.VideoNode:
-    """The luma is doubled by ArtCNN and then scaled to the height. ArtCNN has no part for color,
-    and Lanczos scales that on its own."""
+    """Scales the clip to the given height. ArtCNN doubles the luma, and Lanczos then brings it to
+    the final size. The color is scaled with Lanczos alone since this ArtCNN model only handles
+    luma."""
     model = Path(__file__).parent / "ArtCNN_R8F64.onnx"
     width = clip.width * height // clip.height
     luma = clip.std.ShufflePlanes(0, vs.GRAY).resize.Point(format=vs.GRAYH)

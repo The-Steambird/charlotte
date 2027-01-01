@@ -16,12 +16,12 @@ from utils.version import __version__
 
 
 def make_reporter(stdin_text=""):
-    """A StringIO stdin exercises the readline (non-pipe) path."""
+    """Uses a StringIO for stdin, which ask() reads with readline()."""
     return JsonReporter(out=io.StringIO(), stdin=io.StringIO(stdin_text))
 
 
 def make_piped_reporter(stdin_text):
-    """A real anonymous pipe exercises the peek-and-drain path the GUI uses."""
+    """Uses a real pipe for stdin, like in a run started by the GUI."""
     read_fd, write_fd = os.pipe()
     os.write(write_fd, stdin_text.encode())
     os.close(write_fd)
@@ -34,9 +34,6 @@ def events_of(reporter):
 
 def progress_of(reporter):
     return [event for event in events_of(reporter) if event["type"] == "progress"]
-
-
-# --- event shapes (the contract with the GUI frontend) ---
 
 
 def test_session_start_announces_version():
@@ -72,18 +69,15 @@ def test_progress_throttled_to_whole_percents():
 
 @pytest.mark.parametrize("advanced, ticks", [(97, [97, 100]), (100, [100])])
 def test_set_completed_lands_final_tick_without_duplicating(advanced, ticks):
-    """The key recovery sampler can stop short of the end of the file and demux reaches it
-    exactly, and both then snap the bar to the file size. The snap is the closing tick in the
-    first case and must not repeat it in the second."""
+    """Demux and the key recovery sampler both end by setting the bar to the file size. The sampler
+    can stop before the end of the file and sends its last tick this way. Demux is already at the
+    end by then, so the tick isn't sent a second time."""
     reporter = make_reporter()
     with reporter.task("demux", 100, unit="B") as task:
         task.advance(advanced)
         task.set_completed(100)
 
     assert [event["current"] for event in progress_of(reporter)] == ticks
-
-
-# --- ask / cancel over stdin ---
 
 
 def test_ask_emits_question_and_reads_answer():
@@ -113,8 +107,8 @@ def test_ask_returns_default_on_eof():
 
 
 def test_piped_ask_keeps_a_cancel_sent_with_the_answer():
-    """The GUI's pipe is read through the raw fd. A cancel that arrives in the same write as the
-    answer then stays where the next checkpoint can still find it."""
+    """A cancel that arrives in the same write as the answer still reaches the next checkpoint. The
+    pipe is read through its raw fd, so the cancel stays in the reporter's own buffer until then."""
     reporter = make_piped_reporter(
         '{"type": "answer", "id": "q0", "value": true}\n{"type": "cancel"}\n'
     )
@@ -153,7 +147,7 @@ def test_stale_skip_does_not_hit_the_next_file():
     reporter = make_piped_reporter('{"type": "skip", "file": "Cs_A.usm"}\n')
     reporter.event("job_start", file="Cs_B.usm")
     reporter.checkpoint()
-    assert reporter.skip_file is None  # dropped rather than left waiting for Cs_A
+    assert reporter.skip_file is None  # the late skip is dropped
 
 
 def test_cancel_outranks_skip():
@@ -191,8 +185,8 @@ def test_a_capture_talks_to_the_gui_over_its_named_pipe():
 
 
 def test_the_gui_closing_its_pipe_stops_a_capture():
-    """The elevated capture is outside the GUI's Job Object. Once the GUI is gone, the pipe is
-    the only thing that can stop it."""
+    """The elevated capture isn't part of the GUI's Job Object, so it stops when the GUI's pipe
+    closes."""
     name = f"charlotte-test-hangup-{os.getpid()}"
     with gui_pipe(name) as gui:
         reporter = open_pipe(name)
@@ -233,8 +227,7 @@ def test_log_lines_reach_a_reporter_whose_stderr_nobody_reads(reporter):
     ids=["old scheme", "7.1"],
 )
 def test_a_captured_key_prints_as_a_group_to_paste_into_keys_json(capsys, keys, expected):
-    """The field order has to be the one keys.json uses, because the console output is what a
-    user copies."""
+    """Also checks the field order, so that a group copied from the console starts with its key."""
     ConsoleReporter().event(
         "capture_key", **keys, parent_quest_id="602", known=False, videos=["Cs_A"]
     )

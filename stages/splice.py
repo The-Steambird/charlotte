@@ -18,8 +18,9 @@ class Packet(NamedTuple):
 
     @property
     def is_keyframe(self) -> bool:
-        # A VP9 frame starts with 4 bits of marker and profile. The next bit is set when it only
-        # repeats an earlier frame, and the one after it is 0 on a keyframe.
+        # A VP9 frame starts with 4 bits of marker and profile, and we check the two bits after
+        # those. The first is set when the frame only repeats an earlier one, and the second when it
+        # isn't a keyframe.
         return self.data[0] & 0b1100 == 0
 
 
@@ -37,8 +38,9 @@ def read_ivf(path: Path) -> tuple[memoryview, list[Packet]]:
 
 
 def card_section(packets: list[Packet], card_frames: range) -> range:
-    """Decoding can only start at a keyframe. The section therefore runs from the last keyframe
-    before the card to the first one after it."""
+    """Returns the range of frames to re-encode for the card. Decoding can only start at a keyframe,
+    so the range starts at the last one at or before the card's start. It ends right before the next
+    keyframe after the card, or at the end of the video if there is none."""
     keyframes = [index for index, packet in enumerate(packets) if packet.is_keyframe]
     start = max(index for index in keyframes if index <= card_frames.start)
     after = (index for index in keyframes if index >= card_frames.stop)
@@ -48,9 +50,9 @@ def card_section(packets: list[Packet], card_frames: range) -> range:
 
 def vp9_args(number: int, pass_log: Path) -> list[str]:
     return [
-        # The first pass writes no video, and ffmpeg would warn that its output is empty.
+        # Hides the warning about an empty output, since the first pass writes no video.
         "-v", "level+error",
-        # The Y4M input is untagged, and -colorspace would make ffmpeg convert it.
+        # The color tags are set with setparams, because -colorspace would convert the Y4M input.
         "-vf", "setparams=colorspace=smpte170m:range=tv",
         "-c:v", "libvpx-vp9",
         "-crf", "16",
@@ -78,7 +80,7 @@ def splice_card(video: Path, card: CardJob, reporter: Reporter, created: list[Pa
     log_file = video.with_name(f"{pass_log.name}-0.log")
     created += [log_file, drawn_file, section_file, spliced_file]
 
-    # The frames are stored because both passes read them and drawing the card is slow.
+    # Drawing the card is slow, so the drawn frames are stored for both passes to read.
     store = ["-c:v", "rawvideo", "-f", "yuv4mpegpipe", str(drawn_file)]
     if not encode(video, reporter, store, filtered=False, upscale=None, card=card, section=section):
         return None

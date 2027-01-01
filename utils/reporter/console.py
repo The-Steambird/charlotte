@@ -104,7 +104,7 @@ class ConsoleReporter(Reporter):
         return typer.confirm(prompt, default=default)
 
     def event(self, kind, **data):
-        # New keys printed as a keys.json group for copy & paste.
+        # Prints a new key as a group that can be pasted into keys.json.
         if kind != "capture_key" or data["known"]:
             return
         if data["video_key"] is not None:
@@ -113,5 +113,6 @@ class ConsoleReporter(Reporter):
             keys = {"audioKey": data["audio_key"], "aesKey": data["aes_key"]}
         group = {**keys, "parentQuestId": data["parent_quest_id"], "videos": data["videos"]}
         text = orjson.dumps(group, option=orjson.OPT_INDENT_2).decode()
-        # Soft wrap so that rich doesn't break long lines. Breaks put newlines into copied content.
+        # Soft wrap keeps rich from breaking long lines, which would put newlines into the copied
+        # content.
         console.print(text, soft_wrap=True, highlight=False, markup=False)

@@ -1,10 +1,10 @@
 class CharlotteError(Exception):
-    """An expected failure rather than a bug. Engine code raises it instead of exiting, and the
-    batch loops in pipeline.py report it against the file and carry on."""
+    """Raised for failures that we expect, such as an invalid key. The batch loops in pipeline.py
+    report it for the file and continue with the next one."""
 
 
 class Cancelled(Exception):
-    """The frontend cancelled the batch, which ends it cleanly rather than as an error."""
+    """Raised to end the run when the frontend cancels it."""
 
 
 class Skipped(Exception):

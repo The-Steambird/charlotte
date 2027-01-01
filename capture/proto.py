@@ -22,8 +22,9 @@ class Fields(NamedTuple):
 
 
 def fields(data: bytes) -> Fields:
-    """Fixed-width fields are skipped, because keys and seeds never sit in them. Bytes that are
-    not a message give no fields."""
+    """Returns the varint and length-delimited fields of a protobuf message, or two empty lists if
+    the bytes aren't a message. Fixed-width fields are skipped since they don't contain keys or
+    seeds."""
     varints = []
     strings = []
     pos = 0
@@ -55,8 +56,9 @@ def fields(data: bytes) -> Fields:
 
 
 def parent_quest(record: Fields, nested: list[bytes]) -> int | None:
-    """A key record lists its child quests, and a child's id is its parent's id times 100 plus a
-    counter."""
+    """Returns the id of the parent quest that a key record belongs to. A child quest's id is its
+    parent's id times 100 plus a counter. We divide the ids of the listed child quests by 100 and
+    look for the results among the record's numbers. Returns None unless exactly one is there."""
     numbers = {value for _, value in record.varints}
     children = []
     for data in nested:
@@ -74,12 +76,14 @@ class FoundKey(NamedTuple):
 
 
 def find_keys(data: bytes) -> list[FoundKey]:
-    """Keys are found by their shape, because the field numbers come from a single 7.1 login and
-    nothing pins them. A 7.1+ key is a message with one 32-character hex string and one decimal
-    string. An old key is a lone decimal string. It counts only inside a parent quest record,
-    because other messages carry numbers as strings too."""
+    """Returns the keys in a message and in the messages nested inside it. Keys are recognized by
+    their shape, since we only know the field numbers from a single 7.1 login and they may change. A
+    7.1+ key is a message with one 32-character hex string and one decimal string. A key from before
+    7.1 is a decimal string on its own. It has to be in a parent quest record because other messages
+    have numbers as strings too."""
     found = []
-    # Every key in keys.json has 16 digits. Anything shorter than 8 is not a key.
+    # Skips messages without 8 digits in a row, which can't contain a key. The keys in keys.json
+    # have 16 digits, and the limit of 8 leaves room for shorter ones.
     if not re.search(rb"[0-9]{8}", data):
         return found
     parsed = fields(data)

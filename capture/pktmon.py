@@ -13,8 +13,8 @@ from utils.errors import CharlotteError
 from utils.strings import translate
 
 
-# For any size above this one, the stream silently falls back to 128 bytes and cuts every packet
-# short (measured 2026-10-20).
+# The largest packet size the stream can be set to. With a larger one, the stream falls back to 128
+# bytes without an error and the packets get cut short (measured 2026-10-20).
 TRUNCATION = 9000
 
 STREAM_STARTED = 0
@@ -91,7 +91,8 @@ class Constraint(ctypes.Structure):
 
 
 def realtime_available() -> bool:
-    """Windows 10 PktMonApi.dll does not have PacketMonitor* functions."""
+    """Checks for the PacketMonitor* functions, which the PktMonApi.dll of Windows 10 does not
+    have."""
     try:
         return hasattr(ctypes.WinDLL("PktMonApi.dll"), "PacketMonitorInitialize")
     except OSError:
@@ -103,8 +104,9 @@ EVENT_CALLBACK = ctypes.WINFUNCTYPE(None, c_void_p, c_void_p, c_int)
 
 
 class Capture:
-    """Everything `data` and `event` touch is a queue or a counter, because PktMonApi.dll calls
-    them on its own thread."""
+    """Captures the UDP packets of the given ports until it is closed. PktMonApi.dll calls `data`
+    and `event` on its own thread. They only fill a queue and set simple values, which is safe
+    there."""
 
     def __init__(self, ports: tuple[int, ...]):
         self.packets = queue.SimpleQueue()
@@ -117,7 +119,7 @@ class Capture:
         self.handle, self.session, self.stream = c_void_p(), c_void_p(), c_void_p()
         self.on_data = DATA_CALLBACK(self.data)
         self.on_event = EVENT_CALLBACK(self.event)
-        # The caller has checked realtime_available().
+        # The caller has checked realtime_available(), so the DLL and its functions exist.
         self.api = api = ctypes.WinDLL("PktMonApi.dll")
         for name in (
             "PacketMonitorInitialize",
@@ -173,7 +175,7 @@ class Capture:
         self.close()
 
     def next_frame(self, timeout: float) -> tuple[int, bytes] | None:
-        """The next (payload type, frame), or None on timeout."""
+        """Returns the next packet as (payload type, frame), or None on timeout."""
         try:
             return self.packets.get(timeout=timeout)
         except queue.Empty:
@@ -192,13 +194,14 @@ class Capture:
             self.truncation = StartInfo.from_address(info).truncation_size
             self.started.set()
         elif kind == PROCESS_INFO and info:
-            # The only process info seen so far is a dropped packet over the truncation size.
+            # We assume that PktMon sends this event when it drops a packet over the truncation
+            # size. We haven't seen it happen yet.
             self.oversized += 1
         elif kind == FATAL_ERROR or (kind == STREAM_STOPPED and not self.closing):
             self.failed = True
 
     def close(self):
-        """Releases only the handles that exist, because a failed start calls it too."""
+        """Also called after a failed start, when some of the handles might not exist yet."""
         self.closing = True
         if self.session.value:
             with contextlib.suppress(OSError):

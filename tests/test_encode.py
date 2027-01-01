@@ -26,15 +26,12 @@ from utils.ffmpeg import ffmpeg_path, filter_escape
 from vs.upscale import upscale
 
 
-# --- upscale ---
-
-
 @pytest.mark.parametrize(
     "source, color", [(vs.YUV420P8, [120, 90, 200]), (vs.YUV420P10, [480, 360, 800])]
 )
 def test_upscale_keeps_the_colors(source, color):
-    """The source is 8-bit without the filter and 10-bit with it. A wrong range or matrix on the
-    way through the model would shift all of the video."""
+    """The source is 8-bit, or 10-bit after the filter in vs/default.py. The luma is converted for
+    the model and back, and a mistake in its range changes the brightness of the whole video."""
     clip = vs.core.std.BlankClip(format=source, width=64, height=32, length=1, color=color)
     try:
         upscaled = upscale(clip, 48)
@@ -46,9 +43,6 @@ def test_upscale_keeps_the_colors(source, color):
     assert (frame.width, frame.height, frame.format.id) == (96, 48, vs.YUV420P10)
     middles = [np.asarray(frame[plane])[12, 24] for plane in range(3)]
     assert middles == pytest.approx([480, 360, 800], abs=1)
-
-
-# --- encode_args ---
 
 
 @pytest.mark.parametrize(
@@ -74,13 +68,11 @@ def test_given_params_replace_the_tuning_ahead_of_color_tags(given, expected):
 
 
 def test_color_tags_go_through_x265_only():
-    """-colorspace on an untagged Y4M input makes ffmpeg convert, not tag."""
+    """Passing -colorspace makes ffmpeg convert the colors of the untagged Y4M input, so x265 writes
+    the tags."""
     cmd = encode_args(DEFAULT_CRF, DEFAULT_PRESET)
     assert flag_value(cmd, "-x265-params").endswith(X265_COLOR_TAGS)
     assert {"-colorspace", "-color_primaries", "-color_trc"}.isdisjoint(cmd)
-
-
-# --- ffmpeg output ---
 
 
 def test_frame_count_moves_the_bar_and_other_lines_keep_their_level(reporter):
@@ -110,9 +102,6 @@ def test_frame_count_moves_the_bar_and_other_lines_keep_their_level(reporter):
     ]
 
 
-# --- the worker's result ---
-
-
 def crash_after_the_encode(source, filtered, upscale, ffmpeg_args, queue, *args):
     queue.put(("result", True))
     queue.close()
@@ -134,15 +123,12 @@ def crash_during_the_encode(*args):
 def test_only_a_crash_before_the_result_fails_the_encode(
     reporter, monkeypatch, worker, encoded, logs
 ):
-    """The video is finished once the worker reports it, and a GPU driver that crashes while the
-    process exits must not cost hours of encoding."""
+    """The worker reports its result once the video is finished. A crash after that, such as in the
+    GPU driver while the process exits, doesn't change the result."""
     monkeypatch.setattr(stages.encode, "worker", worker)
     source = Path("Cs_A.ivf")
     assert encode(source, reporter, [], filtered=False, upscale=None, card=None) is encoded
     assert reporter.logs == logs
-
-
-# --- hard-sub ---
 
 
 def test_subtitle_filter_names_the_font_directory_only_when_fonts_exist():
@@ -159,10 +145,9 @@ def test_filter_escape_doubles_backslashes_twice():
 
 
 def test_subtitle_rendered_at_frame_size_only_during_its_cue(tmp_path):
-    """libass has to scale the .ass PlayRes 1600x900 to the frame, and an unscaled render on
-    1080p would be near row 840. The subtitle sits under a directory named with every
-    character `filter_escape` has to protect, because only ffmpeg's own parser can prove the
-    escaping right."""
+    """The 1600x900 canvas of the .ass is scaled to the 1080p frame, so the text ends up below row
+    900, outside the unscaled canvas. The subtitle's path contains all characters that
+    `filter_escape` escapes, to check them with ffmpeg's own parser."""
     require_filters("ass")
 
     sub_dir = tmp_path / "a' , [b];c"

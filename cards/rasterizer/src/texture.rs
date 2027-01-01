@@ -22,7 +22,8 @@ impl Wrap {
         }
     }
 
-    /// Brings a texture coordinate into the texture. A mirror reads backwards from 1 to 2.
+    /// Brings a texture coordinate into the range from 0 to 1. A mirrored texture is read backwards
+    /// for coordinates from 1 to 2.
     #[inline(always)]
     fn apply<F: Float>(self, position: F) -> F {
         let (zero, one) = (F::zero(), F::one());
@@ -37,8 +38,8 @@ impl Wrap {
         }
     }
 
-    /// The two pixels either side of a position along an axis, and the share of the second. A mirror
-    /// holds its edge texel like a clamp, as on a GPU.
+    /// The two pixels on either side of a position along an axis, and the share of the second. As
+    /// on a GPU, a mirrored texture repeats its edge pixel like a clamped one.
     #[inline(always)]
     fn neighbors<F: Float + AsPrimitive<f32> + AsPrimitive<i32>>(
         self,
@@ -49,7 +50,8 @@ impl Wrap {
         let share: f32 = (position - low).as_();
         let low: i32 = low.as_();
         let last = size as i32 - 1;
-        // `apply` leaves nothing further out than half a pixel.
+        // `apply` leaves a position at most half a pixel past the first or the last pixel, so
+        // wrapping or clamping by one pixel is enough.
         let (first, second) = if self == Self::Repeat {
             let first = if low < 0 { last } else { low };
             let second = if low < last { low + 1 } else { 0 };
@@ -61,7 +63,7 @@ impl Wrap {
     }
 }
 
-/// The four pixels round a place in a texture, and the shares of the right and the lower ones.
+/// The four pixels around a place in a texture, and the shares of the right and the lower ones.
 #[derive(Clone, Copy)]
 pub struct Spot {
     corners: [usize; 4],
@@ -80,7 +82,7 @@ pub struct Image {
 }
 
 impl Image {
-    /// Finds texture coordinates that have v up.
+    /// Finds the pixels around texture coordinates that have v up.
     #[inline(always)]
     pub fn spot<F>(&self, u: F, v: F) -> Spot
     where
@@ -124,7 +126,7 @@ impl Image {
     }
 }
 
-/// One level of a texture. Its color is sRGB unless it is `linear`.
+/// One mip level of a texture. Its color is decoded from sRGB unless the texture is `linear`.
 #[pyclass(frozen)]
 pub struct Texture {
     pub image: Arc<Image>,
@@ -142,8 +144,8 @@ fn decoded(value: f32) -> f32 {
 impl Texture {
     #[new]
     fn new(pixels: PyReadonlyArray3<u8>, wraps: [String; 2], linear: bool) -> PyResult<Self> {
-        // `as_slice` would mix the channels up, because numpy stores some levels one pixel wide
-        // column by column.
+        // numpy stores some one-pixel-wide levels column by column. `as_slice` mixes up their
+        // channels, so we read by index.
         let pixels = pixels.as_array();
         let (height, width, channels) = pixels.dim();
         if channels != 4 {

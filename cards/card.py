@@ -1,7 +1,7 @@
-"""Draws a cutscene's name card from the display list namecards exports to cards/data/.
+"""Draws a cutscene's name card from the display list that namecards exports to cards/data/.
 
-A step of a frame draws quads and meshes through the game's shaders (`shade`), a starfield inside
-regions (`bands`) or the card's text (`ass`).
+The list holds the steps of every frame. Each step draws quads and meshes through the game's shaders
+(`shade`), a starfield inside regions (`bands`) or the card's text (`ass`).
 """
 
 from dataclasses import dataclass
@@ -23,7 +23,7 @@ def data_folder() -> Path:
 
 
 def over(back, black, white):
-    """A layer laid over a back, from the layer's burns over black and over white."""
+    """Lays a layer over `back`, given how the layer looks over black and over white."""
     return back * (white - black) + black
 
 
@@ -59,8 +59,8 @@ class Card:
 
     def draw(self, index: int, picture, burned: tuple, language: str = "EN"):
         """Draws a card frame over an RGB picture. `burned` is the frame's text from `Burns`."""
-        # Some of the video's colors lie past black or white in RGB. The game's 8-bit target cannot
-        # hold those when it draws the card.
+        # Limits the picture to the range of 0 to 1. Some of the video's colors are outside of it in
+        # RGB, and the game's 8-bit target can't store those.
         picture = np.clip(picture, 0, 1)
         for step in self.frames[index]:
             if "ass" in step:
@@ -73,8 +73,8 @@ class Card:
         return picture
 
     def localized(self, draw: dict, language: str) -> dict:
-        """A draw with its sprite in the card's language, if its material has one for each. The
-        sprites differ in shape, and each fills its own part of the quad."""
+        """Returns the draw with the sprite for the language, if its material has one for each
+        language. The sprites differ in shape, and each fills its own part of the quad."""
         sprites = self.data["materials"][draw["material"]].get("sprites")
         if sprites is None:
             return draw
@@ -82,20 +82,22 @@ class Card:
         return draw | {"sprite": name, "corners": part_of_quad(draw["corners"], part)}
 
     def shade(self, picture, draws: list):
-        """Draws quads and meshes through the shaders' ports, one after another. A draw holds:
+        """Draws quads and meshes one after another through the Rust ports of the game's shaders. A
+        draw holds:
 
-        port, material         names in `cards/rasterizer/src/shaders.rs` + the card's `materials`
+        port                   a name in `build_port` in `cards/rasterizer/src/shaders.rs`
+        material               a name in the card's `materials`
         time                   the material's clock
-        color, alpha, streams  what the particle or Image passes to the shader
+        color, alpha, streams  what the particle or Unity Image passes to the shader
         corners                a quad's place, as `quad` takes it
         mesh, matrix           a name in the card's `meshes` and the map onto the 1440p screen
-        points                 the mesh's points, when a Spine skeleton moves them
+        points                 the mesh's points, when they move, as in a Spine skeleton or a chain
         tile                   the left, bottom, width and height of a sprite sheet's part
         values                 animated values that replace the material's own
         sprite                 the texture that takes the place of the material's `_MainTex`
         smooth_mask            the mask it is drawn inside, as `mask` takes it
-        drawn_at               the screen height to work it out at before averaging down, for lines
-                               a pixel wide that would alias on the frame's grid
+        drawn_at               the screen height to draw at before averaging down to the frame, to
+                               keep lines a pixel wide from aliasing
         """
         picture = np.array(picture, np.float32, order="C")
         for draw in draws:
@@ -117,8 +119,8 @@ class Card:
         return self.meshes[name].shape(draw["matrix"], scale, draw.get("points"))
 
     def shader(self, draw: dict) -> rasterizer.Shader:
-        """A draw's port with its material. `mips` has the mip level of single textures and `mip`
-        that of the rest."""
+        """Returns a draw's port with its material. A texture is read at the mip level that the
+        material's `mips` has for it, or at `mip` if it isn't listed there."""
         material = self.data["materials"][draw["material"]]
         names = material["textures"]
         if "sprite" in draw:
@@ -140,9 +142,10 @@ class Card:
         )
 
     def mask(self, mask: dict, scale: float) -> rasterizer.Mask:
-        """A SmoothMask. `corners` are the screen points of its rect's (0, 0), (1, 0) and (0, 1).
-        `slice` has the borders of a 9-sliced mask (type 4), and `fill` is the share of the width
-        shown from the left."""
+        """Returns the SmoothMask that a draw is drawn inside. `corners` are the screen points of
+        the mask rect's (0, 0), (1, 0) and (0, 1). `slice` has the borders of a 9-sliced mask, which
+        is type 4 in the game's `_SmoothMaskType`. `fill` is the share of the width that is shown,
+        starting from the left."""
         corners = np.asarray(mask["corners"], np.float64) * scale
         slices = None
         if "slice" in mask:
@@ -167,9 +170,9 @@ class Card:
         return picture
 
     def starfield(self, shader: dict, size: tuple, box: tuple):
-        """The dark boxes' light, held to 1 like the game's 8-bit target. It is worked out on the
-        1440p screen and averaged down to the frame's box, or on the frame's own grid when that is
-        larger."""
+        """Returns the light of the starfield that fills the card's dark boxes, for the part of the
+        frame in `box`. The light is calculated at 1440p, or at the frame's own size if the frame is
+        larger, and averaged down to the frame."""
         height, width = size
         tall_screen, wide_screen = max(SCREEN[1], height), max(SCREEN[0], width)
         y0, y1, x0, x1 = box
@@ -196,7 +199,8 @@ class Card:
 
 
 def find_card(stem: str) -> Card | None:
-    """A cutscene's _Boy and _Girl videos share one card."""
+    """Returns the cutscene's card, or None when it has none. The _Boy and _Girl videos of a
+    cutscene share one card."""
     shared = stem.removesuffix("_Boy").removesuffix("_Girl")
     path = data_folder() / f"{shared}.json"
     if not path.exists():

@@ -1,7 +1,7 @@
-"""Live capture for Windows 10, whose PktMonApi.dll lacks the PacketMonitor* API. It is a port of
-the Rust pktmon crate's legacy backend. It starts the driver through the undocumented Pktmon*
-exports and reads packets from the driver's ETW provider. It has not been tested on Windows 10
-itself."""
+"""Live capture for W10, where PktMonApi.dll does not have the PacketMonitor* API. This is a port of
+the Rust pktmon crate's legacy backend that starts the driver through the undocumented Pktmon*
+exports and reads packets from the driver's ETW provider. Not tested on W10, but should work fine
+theoretically."""
 
 import contextlib
 import ctypes
@@ -28,7 +28,7 @@ from utils.errors import CharlotteError
 from utils.strings import translate
 
 
-# PktmonGetStatus and PktmonStop report into a buffer of this size in the crate.
+# The size of the buffer that the crate passes to PktmonGetStatus and PktmonStop.
 STATUS_SIZE = 0x103C
 
 SESSION_NAME = "charlotte-pktmon"
@@ -52,7 +52,8 @@ class Guid(ctypes.Structure):
 
 
 class Filter(ctypes.Structure):
-    """The filter `pktmon filter add` gives the driver, laid out as the pktmon crate pins it."""
+    """The filter that `pktmon filter add` passes to the driver, in an undocumented layout that
+    comes from the pktmon crate."""
 
     _fields_ = (
         ("size", c_uint16),
@@ -81,7 +82,8 @@ class Filter(ctypes.Structure):
 
 
 class StartOptions(ctypes.Structure):
-    """The crate leaves `packet_size` unnamed. Zero gives whole packets, as `--pkt-size 0` does."""
+    """The options for PktmonStart. A `packet_size` of zero gives whole packets, like
+    `pktmon start --pkt-size 0`."""
 
     _fields_ = (
         ("capture_type", c_uint32),
@@ -133,9 +135,9 @@ class TraceProperties(ctypes.Structure):
 
 
 class TraceLogfile(ctypes.Structure):
-    """EVENT_TRACE_LOGFILEW, with byte blobs for the EVENT_TRACE and TRACE_LOGFILE_HEADER that a
-    real-time consumer never reads. A blob adds no padding, and the fields after them stay aligned
-    only because both sizes are multiples of 8."""
+    """EVENT_TRACE_LOGFILEW, with plain bytes in place of the EVENT_TRACE and TRACE_LOGFILE_HEADER
+    structures, which we don't read. Both sizes are multiples of 8, so the fields after them have
+    the same offsets as in the original."""
 
     _fields_ = (
         ("log_file_name", c_wchar_p),
@@ -251,14 +253,15 @@ def tdh():
 
 @functools.cache
 def property_descriptor(name: str) -> tuple[PropertyDescriptor, ctypes.Array]:
-    """The descriptor points at the name's buffer and is returned with it to keep it alive."""
+    """Returns a property's descriptor and the buffer with its name. The descriptor only points at
+    the buffer, so the buffer needs to stay alive."""
     buffer = ctypes.create_unicode_buffer(name)
     return PropertyDescriptor(ctypes.addressof(buffer), 0, 0), buffer
 
 
 def read_property(record, name: str, size: int) -> bytes | None:
-    """Fields are looked up by name rather than offset, because Windows 10 may lay the event out
-    differently."""
+    """Returns a field of the event, or None if it can't be read. The field is looked up by name
+    because its offset might be different on W10."""
     descriptor, _ = property_descriptor(name)
     buffer = ctypes.create_string_buffer(size)
     if tdh().TdhGetProperty(record, 0, None, 1, ctypes.byref(descriptor), size, buffer):
@@ -280,11 +283,11 @@ def trace_properties() -> TraceProperties:
     properties = TraceProperties()
     properties.wnode.buffer_size = ctypes.sizeof(TraceProperties)
     properties.wnode.flags = WNODE_FLAG_TRACED_GUID
-    # Asks for QPC timestamps because they are the cheapest to take.
+    # Asks for timestamps from the performance counter (QPC), which is also ETW's default.
     properties.wnode.client_context = 1
     properties.log_file_mode = REAL_TIME_MODE | INDEPENDENT_SESSION_MODE
-    # Each buffer is 1 MB and not the crate's 16 MB, because ETW takes them from non-paged memory.
-    # Up to 64 of them hold events while the consumer catches up.
+    # Up to 64 buffers store events while the consumer catches up. They always stay in RAM, so each
+    # is 1 MB (16 MB in the crate).
     properties.buffer_size = 1024
     properties.maximum_buffers = 64
     properties.flush_timer = 1
@@ -293,8 +296,8 @@ def trace_properties() -> TraceProperties:
 
 
 def stop_session():
-    """Stops the session by name, including one a crashed run left behind. ETW would otherwise
-    keep that one running until the next reboot."""
+    """Stops the session by name, which also works for one that a crashed run left behind. ETW keeps
+    such a session running until the next reboot."""
     error = etw().ControlTraceW(0, SESSION_NAME, ctypes.byref(trace_properties()), CONTROL_STOP)
     # Error 4201 means no session by that name is running.
     if error != 4201:
@@ -302,8 +305,9 @@ def stop_session():
 
 
 class LegacyCapture:
-    """The same interface as `capture.pktmon.Capture`. Everything `record` and `buffer` touch is
-    a queue or a counter, because ETW calls them on the thread that runs ProcessTrace."""
+    """Captures packets with the same interface as `capture.pktmon.Capture`. ETW calls `record` and
+    `buffer` on the thread that runs ProcessTrace. They only write to a queue and counters, which is
+    safe there."""
 
     def __init__(self, ports: tuple[int, ...]):
         self.packets = queue.SimpleQueue()
@@ -318,8 +322,8 @@ class LegacyCapture:
         self.thread = None
         self.on_record = RECORD_CALLBACK(self.record)
         self.on_buffer = BUFFER_CALLBACK(self.buffer)
-        # The GUID, level, keyword and event ID are as `wevtutil gp Microsoft-Windows-PktMon`
-        # lists them.
+        # The GUID comes from `wevtutil gp Microsoft-Windows-PktMon /ge:true`, and so do the level
+        # and keyword in set_provider() and the event ID in record().
         provider_id = uuid.UUID("4d4f80d9-c8bd-4d73-bb5b-19c90402c5ac")
         self.provider = Guid.from_buffer_copy(provider_id.bytes_le)
         try:
@@ -344,8 +348,8 @@ class LegacyCapture:
             raise CharlotteError(translate("CAPTURE_START_FAILED", error=e)) from e
 
     def reset(self):
-        """Stops whatever an earlier run or another tool left in the driver, because the driver
-        runs one capture at a time."""
+        """The driver only runs one capture at a time. This stops the one that an earlier run or
+        another tool left running and removes its filters."""
         status = ctypes.create_string_buffer(STATUS_SIZE)
         check(self.api.PktmonGetStatus(status))
         if status.raw[0]:
@@ -381,7 +385,8 @@ class LegacyCapture:
         self.capturing = True
 
     def set_provider(self, enabled: bool) -> int:
-        """Level 4 is Informational and keyword 0x10 is Payload."""
+        """Turns PktMon's ETW provider on or off for the session. Level 4 is Informational and
+        keyword 0x10 is Payload."""
         return etw().EnableTraceEx2(
             self.session,
             ctypes.byref(self.provider),
@@ -422,7 +427,8 @@ class LegacyCapture:
         original = read_u32(pointer, "OriginalPayloadSize")
         if not logged or original is None:
             return
-        # A cut packet would only fail to reassemble later, and the counter says why.
+        # A packet that was cut short will fail to reassemble later, so we drop it. Counted to make
+        # the run warn about it.
         if logged < original:
             self.oversized += 1
             return
@@ -437,7 +443,7 @@ class LegacyCapture:
         return 0 if self.closing else 1
 
     def close(self):
-        """Releases only the handles that exist, because a failed start calls it too."""
+        """Also called after a failed start, when some of the handles might not exist yet."""
         self.closing = True
         if self.capturing:
             with contextlib.suppress(OSError):
@@ -446,7 +452,8 @@ class LegacyCapture:
         self.api.PktmonRemoveAllFilters()
         if self.session.value:
             self.set_provider(False)
-        # ProcessTrace only returns once the trace is closed, even when no event ever arrived.
+        # Closing the trace makes ProcessTrace return even if no events have arrived. That ends the
+        # thread we wait for below.
         if self.trace is not None:
             etw().CloseTrace(self.trace)
             self.trace = None

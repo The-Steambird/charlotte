@@ -17,7 +17,7 @@ from resources.subtitles import (
 from utils.errors import CharlotteError
 
 
-# GitLab wraps the subpath archive in this top-level directory, and sync_subtitles strips it.
+# GitLab wraps the subpath archive in this top-level directory, and gitlab_archive strips it.
 ARCHIVE_ROOT = "animegamedata2-main-Subtitle"
 GITLAB_COMMITS = "https://gitlab.com/api/"
 GITLAB_ARCHIVE = "https://gitlab.com/Dimbreath/"
@@ -35,8 +35,8 @@ def make_archive(entries):
 
 
 def serve(monkeypatch, responses):
-    """Answers each request with the response whose key its URL starts with, and fails the rest
-    like an unreachable host. Returns the URLs asked for."""
+    """Replaces `fetch` with a fake that answers URLs starting with a key of `responses` and raises
+    an error for the rest. Returns the list that collects the requested URLs."""
     requested = []
 
     def fetch(http, url, timeout=10.0):
@@ -57,9 +57,6 @@ def serve_gitlab(monkeypatch, entries):
     )
 
 
-# --- the local lookup ---
-
-
 @pytest.mark.parametrize("stem", ["Cs_A_Boy", "Cs_A_Girl"])
 def test_gendered_video_falls_back_to_the_shared_subtitle(tmp_app_root, stem):
     shared = subtitle_path("Cs_A", "EN")
@@ -70,9 +67,6 @@ def test_gendered_video_falls_back_to_the_shared_subtitle(tmp_app_root, stem):
     assert local_subtitle_path(stem, "KR") is None
 
 
-# --- the sync marker ---
-
-
 def test_stored_commit_tolerates_corrupt_marker(tmp_app_root):
     marker = tmp_app_root / "Subtitle" / ".sync.json"
     marker.parent.mkdir()
@@ -81,14 +75,11 @@ def test_stored_commit_tolerates_corrupt_marker(tmp_app_root):
 
 
 def test_empty_commit_list_is_an_error_not_a_crash(monkeypatch):
-    """GitLab answers 200 with [] for a path with no history and for a missing branch, and an
-    IndexError would crash every run at startup."""
+    """GitLab answers 200 with [] for a path without history and for a missing branch. This counts
+    as a failed answer, so that the sync tries the mirror."""
     serve(monkeypatch, {GITLAB_COMMITS: b"[]"})
     with pytest.raises(CharlotteError):
         gitlab_commit(None)
-
-
-# --- sync from GitLab ---
 
 
 def test_sync_writes_files_and_marker(tmp_app_root, reporter, monkeypatch):
@@ -161,9 +152,6 @@ def test_sync_write_failure_skips_marker(tmp_app_root, reporter, monkeypatch):
     assert stored_commit() == ""  # the next run retries
 
 
-# --- the GitHub mirror ---
-
-
 def mirror_tree(*entries):
     tree = [{"path": "EN", "type": "tree", "sha": "0" * 40}]
     tree += [{"path": path, "type": "blob", "sha": sha} for path, sha in entries]
@@ -181,7 +169,8 @@ def test_gitlab_failure_falls_back_to_the_mirror_for_changed_files(
         {
             GITHUB_COMMITS: b'[{"sha": "abc123"}]',
             GITHUB_TREE: mirror_tree(
-                # The ID git hash-object gives b"same", the cached copy's content.
+                # git hash-object gives this ID for b"same", the content of the cached copy, so the
+                # sync skips the file.
                 ("EN/Cs_A_EN.srt", "5a66c000ab56fb7018b5ec24cdb24c94c00e2142"),
                 ("EN/Cs_B_EN.srt", "1" * 40),
             ),
@@ -198,9 +187,28 @@ def test_gitlab_failure_falls_back_to_the_mirror_for_changed_files(
     assert stored_commit() == "abc123"
 
 
+def test_mirror_path_with_backslashes_cannot_leave_the_cache(tmp_app_root, reporter, monkeypatch):
+    serve(
+        monkeypatch,
+        {
+            GITHUB_COMMITS: b'[{"sha": "abc123"}]',
+            GITHUB_TREE: mirror_tree(
+                ("EN/..\\..\\evil.srt", "1" * 40),
+                ("EN/Cs_A_EN.srt", "1" * 40),
+            ),
+            GITHUB_RAW: b"new",
+        },
+    )
+
+    sync_subtitles(reporter)
+
+    assert not (tmp_app_root / "evil.srt").exists()
+    assert subtitle_path("Cs_A", "EN").read_bytes() == b"new"
+
+
 def test_cancel_during_a_mirror_download_stops_without_raising(tmp_app_root, reporter, monkeypatch):
-    """A cold cache takes about a minute from the mirror. Cancelled raised here would escape
-    main.py, and the batch's first checkpoint reports the cancel instead."""
+    """Filling an empty cache from the mirror took 73 seconds on 2026-10-24, so a cancel has to be
+    able to stop it. The next checkpoint in process_usm then reports the cancel."""
     serve(
         monkeypatch,
         {

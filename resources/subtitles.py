@@ -39,7 +39,8 @@ def subtitle_path(name: str, lang: str) -> Path:
 
 def local_subtitle_path(stem: str, lang: str) -> Path | None:
     stem = BASENAME_FIXES.get(stem, stem)
-    # Fix USM file mismatch where some subtitle files do not have the _Boy or _Girl suffix.
+    # Also looks for the name without _Boy or _Girl, which is used when both videos share a
+    # subtitle.
     shared = stem.removesuffix("_Boy").removesuffix("_Girl")
     for name in (stem, shared):
         path = subtitle_path(name, lang)
@@ -69,13 +70,16 @@ def write_commit(commit: str) -> None:
 
 
 def is_subtitle(rel: str) -> bool:
-    # A ".." segment would let an entry write outside the cache.
-    return rel.startswith("Subtitle/") and rel.endswith(".srt") and ".." not in rel.split("/")
+    # Rejects paths that lead outside the cache. Backslashes are rejected too since Windows also
+    # treats them as separators.
+    if "\\" in rel or ".." in rel.split("/"):
+        return False
+    return rel.startswith("Subtitle/") and rel.endswith(".srt")
 
 
 def blob_sha(path: Path) -> str | None:
-    # Git identifies a file by the SHA-1 of this header and its bytes.
-    # A cached file with the same ID is already current.
+    # Git identifies a file by the SHA-1 of a short header and the file's bytes. We compute it to
+    # tell whether a cached file matches the one in the mirror.
     try:
         data = path.read_bytes()
     except OSError:
@@ -120,8 +124,8 @@ def gitlab_archive(http: urllib3.PoolManager) -> dict[str, bytes]:
     files = {}
     with archive:
         for name in archive.namelist():
-            # animegamedata2-main-Subtitle/Subtitle/<LANG>/<file>.srt
-            # Dropping the first part puts everything under the app's Subtitle/.
+            # Drops the first folder of animegamedata2-main-Subtitle/Subtitle/<LANG>/<file>.srt to
+            # put the file under the app's Subtitle/.
             _, _, rel = name.partition("/")
             if is_subtitle(rel):
                 files[rel] = archive.read(name)
@@ -161,7 +165,7 @@ def write_subtitles(
     try:
         with reporter.task("subtitles", count, unit="file") as task:
             for rel, data in files:
-                # The batch's first checkpoint reports the cancel.
+                # The next checkpoint of the pipeline reports the cancel.
                 if reporter.cancel_requested():
                     return
                 target = app_root() / rel
@@ -200,16 +204,16 @@ def sync_from_github(http: urllib3.PoolManager, reporter: Reporter) -> None:
     def download(rel: str) -> bytes:
         return fetch(http, f"https://raw.githubusercontent.com/{MIRROR}/{commit}/{rel}")
 
-    # A few downloads are queued at a time. A failure or a cancel would still wait
-    # for remaining files to download.
+    # Queues a few downloads at a time so that the sync stops quickly after a cancel or a failed
+    # write. The executor waits for all queued files before it closes.
     with ThreadPoolExecutor(PARALLEL_DOWNLOADS) as executor:
         downloads = executor.map(download, changed, buffersize=PARALLEL_DOWNLOADS)
         write_subtitles(zip(changed, downloads, strict=True), len(changed), commit, reporter)
 
 
 def sync_subtitles(reporter: Reporter) -> None:
-    """Mirror the upstream Subtitle/ into the local cache when the upstream commit differs
-    from Subtitle/.sync.json. GitHub mirror is used when GitLab fails."""
+    """Updates the local cache when the upstream commit for Subtitle/ differs from the one in
+    Subtitle/.sync.json. The GitHub mirror is used when GitLab fails."""
     http = urllib3.PoolManager(
         maxsize=PARALLEL_DOWNLOADS,
         retries=RETRIES,

@@ -1,6 +1,8 @@
 """Where a card's quads, meshes and masks lie on the frame.
 
-Points come in pixels of the 1440p screen, and `scale` takes them to the frame.
+Points are in pixels of the 1440p screen. A mesh's points have their own units, and its matrix maps
+them onto the screen. `scale` converts from the screen to the frame, or to a finer grid than the
+frame.
 """
 
 import math
@@ -17,8 +19,9 @@ SUPER = 4
 
 
 def corner_map(corners):
-    """The first of three corners that stand for (0, 0), (1, 0) and (0, 1), and the matrix that maps
-    a point's offset from it to where the point lies between them."""
+    """Returns how to get a point's coordinates between three corners, which stand for (0, 0),
+    (1, 0) and (0, 1). The first value is the first corner, which is subtracted from the point. The
+    second is the matrix that turns the result into the coordinates."""
     origin, across, up = corners
     return origin.tolist(), np.linalg.inv(np.column_stack([across - origin, up - origin]))
 
@@ -36,8 +39,9 @@ def square_to_quad(points):
 
 
 def quad(corners: list, scale: float) -> rasterizer.Shape:
-    """A quad from the screen points of the coordinates (0, 0), (1, 0) and (0, 1), and of (1, 1) as
-    well for one in perspective, which is interpolated as a GPU does."""
+    """A quad on the frame. `corners` are the points on the screen where the quad's coordinates are
+    (0, 0), (1, 0) and (0, 1). A quad in perspective also has the point for (1, 1), and its
+    coordinates are interpolated like on a GPU."""
     points = np.asarray(corners, np.float64) * scale
     if len(points) == 4:
         return rasterizer.Shape.quad(points, [0, 0], np.linalg.inv(square_to_quad(points)))
@@ -46,7 +50,8 @@ def quad(corners: list, scale: float) -> rasterizer.Shape:
 
 
 def part_of_quad(corners: list, part: list) -> list:
-    """The corners of a part of a quad, given as its left, bottom, width and height."""
+    """The corners of a part of a quad. `part` has the left, bottom, width and height of that part
+    as shares of the quad."""
     origin, right, up = np.array(corners)
     across, along = right - origin, up - origin
     left, bottom, width, height = part
@@ -55,9 +60,9 @@ def part_of_quad(corners: list, part: list) -> list:
 
 
 class Mesh:
-    """A flat mesh as the display list has it, with its triangles' texture coordinates and vertex
-    alphas gathered once for all of its draws. A mesh that a Spine skeleton moves has no points of
-    its own."""
+    """A flat mesh from the display list. The texture coordinates and vertex alphas of its triangles
+    are collected once and shared by all of its draws. A mesh that a Spine skeleton moves has no
+    points of its own, because each draw passes them in."""
 
     def __init__(self, mesh: dict):
         self.points = np.asarray(mesh.get("points", []), np.float64)
@@ -69,15 +74,16 @@ class Mesh:
         self.reads = np.concatenate([coords, alphas[..., None]], axis=2)
 
     def shape(self, matrix: list, scale: float, points: list | None = None) -> rasterizer.Shape:
-        """The mesh on the frame. `matrix` maps its units onto the 1440p screen, and `points` take
-        the place of its own."""
+        """The mesh on the frame. `matrix` maps the mesh's units onto the 1440p screen, and `points`
+        replace the mesh's own points if given."""
         matrix = np.asarray(matrix, np.float64) * scale
         points = self.points if points is None else np.asarray(points, np.float64)
         placed = points @ matrix[:, :2].T + matrix[:, 2]
         corners = placed[self.faces]
         edges = corners[:, 1:] - corners[:, :1]
         areas = np.linalg.det(edges)
-        # A Spine bone scaled to nothing leaves triangles of no area, and a GPU skips them.
+        # Leaves out triangles with almost no area, like a GPU does. Metatron's dots have such
+        # triangles at first, while they are still scaled to almost nothing.
         solid = np.abs(areas) >= 1e-12
         return rasterizer.Shape.mesh(
             placed,
@@ -89,7 +95,7 @@ class Mesh:
 
 
 def first_center(positions, size: int):
-    """The first pixel of an axis whose center lies at or past each position."""
+    """Returns the first pixel whose center is at or past each position on an axis."""
     return np.clip(np.ceil(positions - 0.5), 0, size).astype(np.int64)
 
 
@@ -101,7 +107,8 @@ def fill_rings(rings: list, width: int, height: int, scale: float):
         edges.append(np.concatenate([points, np.roll(points, -1, axis=0)], axis=1))
     edges = np.concatenate(edges)
     edges = edges[edges[:, 1] != edges[:, 3]]
-    # An edge crosses the rows whose centers lie at or past its smaller y and before its larger y.
+    # Finds the rows that each edge crosses. A row counts if its center is between the edge's two y
+    # values or right on the smaller one.
     tall, wide = height * SUPER, width * SUPER
     first = first_center(np.minimum(edges[:, 1], edges[:, 3]), tall)
     last = first_center(np.maximum(edges[:, 1], edges[:, 3]), tall)
@@ -111,10 +118,11 @@ def fill_rings(rings: list, width: int, height: int, scale: float):
     rows = first[crossed] + np.arange(len(crossed)) - starts[crossed]
     x0, y0, x1, y1 = edges[crossed].T
     x = x0 + (rows + 0.5 - y0) * (x1 - x0) / (y1 - y0)
-    # A crossing toggles every pixel whose center lies right of it.
+    # Each crossing switches the fill between outside and inside, starting at the first pixel whose
+    # center is at the crossing or to the right of it.
     columns = first_center(x, wide)
 
-    # Only the box round the crossings is filled, widened to whole pixels of the frame.
+    # Only the box around the crossings is filled, widened to whole pixels of the frame.
     top = rows.min() // SUPER
     bottom = rows.max() // SUPER + 1
     left = columns.min() // SUPER

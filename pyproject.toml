@@ -68,7 +68,7 @@ src = [".", "tests"]
 select = [
     "B", # flake8-bugbear
     "C4", # flake8-comprehensions
-    "E", # pycodestyle rules
+    "E", # pycodestyle errors
     "ERA", # (eradicate) commented-out code
     "F", # pyflakes rules
     "FURB", # (refurb) modernize older idioms
@@ -77,23 +77,24 @@ select = [
     "PERF", # (perflint) prevent performance anti-patterns
     "PGH", # pygrep-hooks (noqa comments must name a rule)
     "PLE", # pylint errors
-    "PLW", # pylint rules
+    "PLW", # pylint warnings
     "PIE", # flake8-pie (misc. lints for cleaner code)
     "PT", # flake8-pytest-style
     "RUF", # ruff-specific rules (catch common mistakes)
     "N", # pep8-naming
     "RSE", # flake8-raise (simplify raise statements)
     "RET", # flake8-return (simplify return statements)
-    "S101", # asserts, which the -OO build strips
+    "S101", # asserts, which optimize=2 in charlotte.spec strips from the .exe
     "SIM", # flake8-simplify (suggest simpler code)
     "TC", # flake8-type-checking
     "TID", # flake8-tidy-imports
-    "T20", # (disallow print statements) keep debugging statements out of the codebase
+    "T20", # flake8-print (keep debugging statements out of the codebase)
     "W", # pycodestyle warnings
     "UP", # (pyupgrade) auto-upgrade syntax to newer versions of Python
 ]
 
-# Canceled and Skipped are control-flow signals like StopIteration, not errors.
+# Allows exception names that don't end in Error. Cancelled and Skipped are control-flow signals,
+# like StopIteration.
 ignore = ["N818"]
 
 [tool.ruff.lint.per-file-ignores]

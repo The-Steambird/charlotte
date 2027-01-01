@@ -26,8 +26,8 @@ def make_usm(directory, name="Cs_Test.usm"):
 
 @pytest.fixture(autouse=True)
 def fresh_log_handlers(monkeypatch):
-    """Every --json run adds a ReporterHandler to the shared logger. This drops each test's
-    handler before the next test."""
+    """Gives each test its own list of log handlers. A --json run adds a ReporterHandler to the
+    shared logger, and this keeps it out of the next test."""
     monkeypatch.setattr(log, "handlers", [])
 
 
@@ -49,12 +49,9 @@ def pipeline_stub(monkeypatch):
     return stub
 
 
-# --- modes that need no input files ---
-
-
 def test_the_guis_update_check_runs_without_input_files(monkeypatch):
-    """MainViewModel in MonsieurVerite checks for updates with exactly these arguments. The json
-    flag reaching run_update is what keeps the console's pause out of a GUI run."""
+    """MainViewModel in MonsieurVerite checks for updates with these arguments. The json flag makes
+    run_update skip the pause that keeps a console window open after an update."""
     called = []
     monkeypatch.setattr(main, "run_update", lambda reporter, json_mode: called.append(json_mode))
     monkeypatch.setattr(main, "collect_files", forbid_call)
@@ -81,8 +78,8 @@ def test_the_guis_update_check_runs_without_input_files(monkeypatch):
     ],
 )
 def test_run_modes_exclude_each_other(monkeypatch, tmp_path, args):
-    """--update replaces the binary and exits. Combining it with a run would leave the engine
-    mid-batch on a version that just got swapped out from under it."""
+    """--update can't be combined with a batch, since the batch would still run on the old
+    version."""
     monkeypatch.chdir(tmp_path)
     make_usm(tmp_path, "Cs_A.usm")
     for name in (
@@ -113,8 +110,8 @@ def stub_capture(monkeypatch, run):
 
 
 def test_the_guis_capture_command_reaches_the_pipe_and_the_language(monkeypatch):
-    """CaptureClient in MonsieurVerite starts the engine with exactly these arguments, and a
-    renamed flag here would fail every capture the GUI starts."""
+    """CaptureClient in MonsieurVerite starts the engine with these arguments, so renaming a flag
+    here breaks the GUI's key capture."""
     opened = []
 
     def open_pipe(name):
@@ -134,8 +131,8 @@ def test_the_guis_capture_command_reaches_the_pipe_and_the_language(monkeypatch)
 
 
 def test_capture_from_the_gui_without_admin_rights_fails_instead_of_prompting(monkeypatch):
-    """Only a console run relaunches itself through UAC, because the GUI could not read the
-    output of a process it did not start."""
+    """A console run without admin rights relaunches itself through UAC. A GUI run reports an error,
+    since the GUI can't read the output of the new process."""
     monkeypatch.setattr(main, "is_admin", lambda: False)
     monkeypatch.setattr(main, "relaunch_as_admin", forbid_call)
     monkeypatch.setattr(main, "KeyCapture", forbid_call)
@@ -168,9 +165,6 @@ def test_a_failed_capture_reaches_the_gui_as_an_error_event(monkeypatch, error, 
     assert {"type": "error", "file": "", "message": message} in events
 
 
-# --- input collection ---
-
-
 @pytest.mark.parametrize(
     "bad_input", ["a.txt", "", "nope.usm"], ids=["non-usm", "dir-without-usm", "missing"]
 )
@@ -195,9 +189,6 @@ def test_directory_glob_sorted(pipeline_stub, tmp_path):
     assert pipeline_stub.files == [first, second]
 
 
-# --- flag validation ---
-
-
 def test_key_requires_single_input(pipeline_stub, tmp_path):
     files = [make_usm(tmp_path, "Cs_A.usm"), make_usm(tmp_path, "Cs_B.usm")]
     args = [*map(str, files), "--key", "1", "-o", str(tmp_path / "out")]
@@ -206,8 +197,8 @@ def test_key_requires_single_input(pipeline_stub, tmp_path):
 
 @pytest.mark.parametrize("flag, value", [("--crf", "-5"), ("--crf", "52"), ("--preset", "meduim")])
 def test_values_x265_refuses_stop_the_run(pipeline_stub, tmp_path, flag, value):
-    """x265 would only refuse them after the demux, and the file would then come out without its
-    re-encode."""
+    """These values are checked before the run starts, because x265 doesn't see them until the demux
+    is done."""
     usm = make_usm(tmp_path)
     args = [str(usm), "-o", str(tmp_path / "out"), flag, value]
     assert runner.invoke(main.app, args).exit_code == 2
@@ -232,8 +223,8 @@ def test_choice_flags_normalized_into_options(pipeline_stub, tmp_path):
 
 
 def test_the_guis_convert_command_reaches_the_options(pipeline_stub, tmp_path):
-    """MainViewModel and RunOptions.ToArguments in MonsieurVerite build this command, and a
-    renamed flag here would fail every conversion the GUI starts."""
+    """MainViewModel and RunOptions.ToArguments in MonsieurVerite build this command. A flag that is
+    renamed here has to be renamed there too."""
     usm = make_usm(tmp_path)
     args = [
         "--json",
@@ -277,7 +268,7 @@ def test_the_guis_convert_command_reaches_the_options(pipeline_stub, tmp_path):
 
 
 def test_the_guis_crack_command_reaches_crack_all(monkeypatch, tmp_path):
-    """MainViewModel in MonsieurVerite recovers keys with exactly these arguments."""
+    """MainViewModel in MonsieurVerite recovers keys with these arguments."""
     cracked = []
     monkeypatch.setattr(main, "crack_all", lambda files, reporter: cracked.extend(files))
     usm = make_usm(tmp_path)
@@ -287,14 +278,11 @@ def test_the_guis_crack_command_reaches_crack_all(monkeypatch, tmp_path):
 
 
 def test_default_subtitle_comes_out_canonical(pipeline_stub, tmp_path):
-    """The default "en" runs through the normalizer too, and a lowercase code would match no
-    subtitle file."""
+    """The default "en" also goes through the normalizer, since the codes in the subtitle file names
+    are uppercase."""
     usm = make_usm(tmp_path)
     assert runner.invoke(main.app, [str(usm), "-o", str(tmp_path / "out")]).exit_code == 0
     assert pipeline_stub.opts.default_subtitle == "EN"
-
-
-# --- run outcomes ---
 
 
 @pytest.mark.parametrize(
@@ -364,8 +352,8 @@ def test_cancel_after_a_failure_still_exits_1(pipeline_stub, monkeypatch, tmp_pa
 
 
 def test_probe_shares_one_keys_and_carries_on_past_a_failed_file(monkeypatch, tmp_path):
-    """One Keys serves the whole run and probe_usm gets the object rather than a snapshot of
-    its data. That is how an update accepted partway through reaches the later files."""
+    """probe_usm gets the same Keys object for every file, so that an update accepted partway
+    through also reaches the later files."""
     keys = types.SimpleNamespace(data={"list": []})
     probed = []
 

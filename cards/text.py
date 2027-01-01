@@ -1,7 +1,9 @@
 """Builds the text of a cutscene's name card as ASS events for libass to burn.
 
-The numbers of each line come with the export. A line is ten events for each span of frames it looks
-the same in, because Unity draws a shadow and an outline as offset copies of the text.
+The size, place and timing of each line come from the card's JSON, which namecards exports. Unity
+draws a line as up to ten copies, which are the text itself, four offset copies for its outline and
+five for its shadow. Each copy is an event of its own, and the line gets new events whenever it
+fades or slides.
 """
 
 import math
@@ -13,15 +15,16 @@ lazy import numpy as np
 
 
 FPS = 30
-# libass reads \blur in pixels of the layout size in BURN_HEADER.
+# Converts script pixels to layout pixels, which libass uses for \blur. Both heights are set in
+# BURN_HEADER.
 BLUR_PER_SCRIPT = 1080 / 288
-# libass views an event's \frx and \fry from 20000/64 of those pixels in front of \org.
+# The distance of libass's camera from the text for \frx and \fry, in script pixels. It is 20000/64
+# layout pixels, straight in front of \org.
 CAMERA = 20000 / 64 / BLUR_PER_SCRIPT
 
-# Without the matrix line ffmpeg's libass would squeeze the colors of the RGB burns to TV range.
-# Kerning is off because Unity's legacy Text applies none. Without the layout size libass would
-# take the size of the video for it, and an upscaled one would get too little blur and the wrong
-# perspective.
+# The matrix line keeps ffmpeg's libass from squeezing the colors of the RGB burns to TV range.
+# Kerning is off like in Unity's legacy Text. libass measures the blur and the perspective in layout
+# pixels, so the fixed layout size keeps both the same in an upscaled video.
 BURN_HEADER = (
     "[Script Info]\nScriptType: v4.00+\nScaledBorderAndShadow: yes\nWrapStyle: 2\nKerning: no\n"
     "YCbCr Matrix: None\nLayoutResX: 1920\nLayoutResY: 1080\nPlayResX: 512\nPlayResY: 288\n\n"
@@ -36,7 +39,8 @@ BURN_HEADER = (
 
 
 def evaluate(keys: list, t: float) -> float:
-    """A Unity animation curve at clip time t. A key is its time, value, in slope and out slope."""
+    """Returns the value of a Unity animation curve at clip time t. A key is its time, value, in
+    slope and out slope."""
     if t <= keys[0][0]:
         return keys[0][1]
     if t >= keys[-1][0]:
@@ -46,7 +50,7 @@ def evaluate(keys: list, t: float) -> float:
         right += 1
     t0, v0, _, m0 = keys[right - 1]
     t1, v1, m1, _ = keys[right]
-    # A null slope is infinite, and Unity holds the left value across such a segment.
+    # A slope of None stands for an infinite one. Unity keeps the left value until the next key.
     if m0 is None or m1 is None:
         return v0
     dt = t1 - t0
@@ -67,8 +71,8 @@ def rotation(degrees: float) -> np.ndarray:
 
 
 def decompose(matrix: np.ndarray) -> tuple[float, float, float, float]:
-    """The \\frz, x scale, y scale and \\fax that make up a 2x2 map. libass shears, then scales,
-    then turns."""
+    """Splits a 2x2 matrix into the \\frz, x scale, y scale and \\fax that recreate it in libass,
+    which shears the text first, then scales it and then turns it."""
     angle = np.degrees(np.arctan2(-matrix[1, 0], matrix[0, 0]))
     upper = rotation(-angle) @ matrix
     return angle, upper[0, 0], upper[1, 1], upper[0, 1] / upper[0, 0]
@@ -77,14 +81,17 @@ def decompose(matrix: np.ndarray) -> tuple[float, float, float, float]:
 def text_shape(line: dict, flat: np.ndarray) -> tuple[float, float, float, float]:
     shear = line["slant"]
     if line["italic"]:
-        # Unity slants a font that has no italic face by FreeType's 0.2126. libass's \i1 leans 0.34.
+        # Unity slants a font without an italic face by FreeType's 0.2126. This goes into \fax
+        # because \i1 has a fixed slant of 0.34.
         shear += 0.2126
     return decompose(flat @ np.array([[1.0, -shear], [0.0, 1.0]]))
 
 
 def text_tags(line: dict, across: float, down: float, lean: float, blur: float) -> str:
-    """namecards measures each line through these same tags."""
-    # \fs sizes a font by its ascent plus descent, and in both game fonts the em is 1000/1217 of it.
+    """The tags for a line's size, slant and blur. namecards also calls this to measure where libass
+    puts a line's ink."""
+    # The game applies the size to the font's em (1000), and \fs applies it to the ascent plus
+    # descent (916 + 301 = 1217). Both game fonts have these sizes.
     size = line["size"] * line["scale"] / (1000 / 1217) * down
     stretch = ""
     if abs(across / down - 1) > 5e-6:
@@ -94,8 +101,9 @@ def text_tags(line: dict, across: float, down: float, lean: float, blur: float) 
 
 
 def spaced(text: str, gaps: list, per_unit: float) -> str:
-    """The text with the gap after each character, in card units, written as \\fsp. The game leaves
-    these gaps because it rounds each letter's advance to a whole pixel."""
+    """Adds the gap after each character to the text as \\fsp. The game rounds each letter's advance
+    to a whole pixel, which leaves these gaps. `gaps` is in card units, and `per_unit` is the \\fsp
+    value of one unit."""
     out = []
     current = 0.0
     for char, gap in zip(text, [*gaps, 0.0], strict=True):
@@ -117,9 +125,9 @@ def ass_alpha(alpha: float) -> str:
 
 
 def boundary_centiseconds(frame: int) -> int:
-    """The event boundary ahead of a frame, in the middle of the frame before it. On the frame's own
-    time it would come late for some frames, because ffmpeg truncates their times to a millisecond.
-    """
+    """Returns when an event has to start or end for the change to show on the given frame. This is
+    the middle of the frame before, which leaves room for rounding. Event times are rounded to a
+    hundredth of a second, and ffmpeg truncates frame times to a millisecond."""
     return round((frame - 0.5) / FPS * 100)
 
 
@@ -134,7 +142,8 @@ def event(layer: int, start: int, end: int, text: str) -> str:
 
 
 class TextCopy(NamedTuple):
-    """One of the copies Unity draws a text as. The Outline's alpha scales the `outlined` ones."""
+    """One of the copies of a text that Unity draws. The Outline's alpha applies to the ones marked
+    `outlined`, which are the Outline's copies and the Shadow's copies of those."""
 
     x: float
     y: float
@@ -145,8 +154,9 @@ class TextCopy(NamedTuple):
 
 
 def text_copies(effects: dict) -> list[TextCopy]:
-    """The copies in the order Unity draws them. Its Shadow copies the text and the Outline's four
-    copies, and those five come first."""
+    """Returns the copies in the order Unity draws them. First come the Shadow's five, which are its
+    copies of the Outline's four copies and of the text. The Outline's four and the text itself
+    follow."""
     outline, shadow = effects["outline"], effects["shadow"]
     dx, dy = outline["distance"]
     sx, sy = shadow["distance"]
@@ -160,22 +170,22 @@ def text_copies(effects: dict) -> list[TextCopy]:
 
 
 class Placement:
-    """Card space on screen, and the tilt that draws the card's plane around any one point of it.
+    """Maps card points to the screen and finds how the card is tilted at each of them.
 
-    ASS turns an event about its \\org and views it from straight in front of that point. Every
-    event therefore gets its own \\org, \\frx and \\fry, and its scale, shear and \\frz carry the
-    rest of the placement.
+    ASS turns an event around its \\org and views it from straight in front of that point, so each
+    event gets its own \\org, \\frx and \\fry. The rest of the placement goes into its scale, \\fax
+    and \\frz.
     """
 
     def __init__(self, matrix: list):
-        # The matrix maps card space, with y up, to a 1440p screen. The script is 288 high with y
-        # down.
+        # Scales the matrix from the 1440p screen to the 288 lines of the script, and flips the
+        # card's y axis, which points up while the script's points down.
         to_script = np.diag([288 / 1440, 288 / 1440, 1.0])
         self.matrix = to_script @ np.array(matrix) @ np.diag([1.0, -1.0, 1.0])
 
     def frame(self, x: float, y: float) -> tuple:
-        """A card point in script coordinates, the \\frx and \\fry there, and the map from card
-        units to script units before that tilt."""
+        """Returns a card point in script pixels, the \\frx and \\fry of the card at that point, and
+        the 2x2 matrix from card units to script units. The matrix is applied before the tilt."""
         around = self.matrix @ np.array([[1.0, 0.0, x], [0.0, 1.0, -y], [0.0, 0.0, 1.0]])
         around /= around[2, 2]
         org = (around[0, 2], around[1, 2])
@@ -195,23 +205,24 @@ class CardText:
         self.data = data
         self.effects = effects
         self.placement = Placement(data["placement"])
-        # The card runs ahead of the video by the lead at both ends. The 1e-6 keeps a time that
-        # falls on a frame from rounding up to the next one.
+        # The card appears and disappears `lead` seconds before its cue times. The 1e-6 keeps a time
+        # that falls on a frame from being rounded up to the next one.
         show, hide, lead = data["show"] / 1000, data["hide"] / 1000, data["lead"]
         self.first = math.ceil((show - lead) * FPS - 1e-6)
         end = math.ceil((hide - lead) * FPS - 1e-6)
         self.times = [frame / FPS - show + lead for frame in range(self.first, end)]
 
     def spans(self, line: dict) -> list[tuple]:
-        """The runs of frames a line looks the same in. Each is its first frame, the one after its
-        last, the text's alpha, how far it has slid and the Outline's alpha."""
+        """Splits the card's frames into runs where the line looks the same. Each run has its first
+        frame, the frame after its last, the text's alpha, how far the line has slid and the
+        Outline's alpha."""
         curves = self.data["curves"]
         fade, slide = curves["alpha"][line["element"]], curves["x"][line["mover"]]
-        # The moon Dottore's clip also fades the Outline on its own, and Unity multiplies that by
-        # the text's alpha.
+        # Only the moon Dottore's clip fades the Outline on its own. The others have a constant
+        # alpha for it. line_events multiplies the Outline's alpha by the text's, like Unity does.
         at_rest = [[0.0, self.effects[line["effects"]]["outline"]["alpha"], 0.0, 0.0]]
         outline_fade = curves.get("outline", {}).get(line["element"], at_rest)
-        # A line's place was fitted at this clip time, and its slide counts from there.
+        # Measures the slide from the clip time `fit_at`, which the line's place was fitted at.
         rest = evaluate(slide, self.data["fit_at"])
         states = []
         for t in self.times:
@@ -227,13 +238,14 @@ class CardText:
         return out
 
     def body(self, line: dict, rest: tuple, x: float, y: float, color: str, alpha: float) -> str:
-        """One copy of a line with the middle of its ink on a card point. `rest` is the line's
-        `text_shape` where it rests."""
+        """Builds the tags and text for one copy of a line, with the middle of its ink on the card
+        point (x, y). `rest` is the line's `text_shape` at its resting place."""
         _, rest_across, rest_down, rest_lean = rest
         (org_x, org_y), frx, fry, flat = self.placement.frame(x, y)
         turned, across, down, lean = text_shape(line, flat)
-        # \pos places the middle of the line's box. `ink` is the offset from there to the middle of
-        # its ink at rest, and a unit of \fax moves that by `ink_per_shear`.
+        # \pos places the middle of the line's box, so we shift it to put the middle of the ink on
+        # the card point. `ink` is how far the ink is from the middle of the box at rest, and
+        # `ink_per_shear` is how far a unit of \fax moves the ink.
         ink_x, ink_y = line["ink"]
         ink_x += (lean - rest_lean) * line["ink_per_shear"]
         pos_x = org_x - across / rest_across * ink_x
@@ -249,8 +261,10 @@ class CardText:
         text = line["text"]
         # A card that namecards is still fitting has no gaps yet.
         if "spacing" in line:
-            # \fsp counts script pixels times the line's x scale, which text_tags sets to
-            # across * widen / down.
+            # One card unit is `across` script pixels wide. This is divided by the x scale from
+            # text_tags because libass multiplies \fsp by that scale.
+            #
+            #   across / (across * widen / down) = down / widen
             text = spaced(text, line["spacing"], down / line["widen"])
         return f"{{{tags}}}{text}"
 
@@ -265,7 +279,8 @@ class CardText:
                 continue
             for copy in copies:
                 strength = copy.alpha * outline_alpha if copy.outlined else copy.alpha
-                # Rhinedottir's lines have no Shadow. The data gives them one with no alpha.
+                # When a line has no Shadow or no Outline, the data has an alpha of 0 for it.
+                # Rhinedottir's lines have no Shadow, and Metatron's have neither.
                 if strength <= 0:
                     continue
                 x = rest_x + offset + copy.x * line["scale"]

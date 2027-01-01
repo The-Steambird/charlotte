@@ -65,8 +65,7 @@ def test_a_texture_stored_column_by_column_keeps_its_channels():
 
 
 def test_fill_covers_the_area_inside_the_rings():
-    """The outer square runs from a quarter into pixel 0 to a quarter into pixel 4, round a
-    hole of exactly pixel 2."""
+    """The outer square reaches from 0.25 to 4.25 on both axes, and the hole is pixel (2, 2)."""
     outer = [0.25, 0.25, 4.25, 0.25, 4.25, 4.25, 0.25, 4.25]
     hole = [2, 2, 3, 2, 3, 3, 2, 3]
     cover = geometry.fill_rings([outer, hole], 6, 6, 1.0)
@@ -76,9 +75,9 @@ def test_fill_covers_the_area_inside_the_rings():
 
 
 def test_a_quad_in_perspective_reads_the_center_where_its_diagonals_cross():
-    """A projective map keeps the point where a square's diagonals cross. This trapezoid's cross at
-    the center of pixel (8, 8), where an affine map through its first three corners would read
-    (1/3, 2/3)."""
+    """The diagonals of this trapezoid cross at the center of pixel (8, 8). A projective map turns
+    the texture's diagonals into the trapezoid's, so that pixel reads the middle of the texture. An
+    affine map through the first three corners reads (1/3, 2/3) there."""
     corners = [[0.5, 0.5], [16.5, 0.5], [4.5, 12.5], [12.5, 12.5]]
     [layer] = geometry.quad(corners, 1.0).layers(20, 20)
     (top, _, left, _), inside, u, v, _ = layer
@@ -88,15 +87,15 @@ def test_a_quad_in_perspective_reads_the_center_where_its_diagonals_cross():
 
 
 def test_a_sprite_keeps_its_place_in_a_turned_quad():
-    """The quad's right side points up the screen."""
+    """The quad's right side is at the top of the screen."""
     quad = [[0, 10], [0, 0], [10, 10]]
     part = geometry.part_of_quad(quad, [0.25, 0.5, 0.5, 0.25])
     assert np.array(part).tolist() == [[5, 7.5], [5, 2.5], [7.5, 7.5]]
 
 
 def test_a_mesh_interpolates_its_vertex_alpha_by_points_not_coordinates():
-    """The texture coordinates are listed in another order than the points, as an .obj may list
-    them."""
+    """The texture coordinates are listed in a different order than the points, which can happen in
+    an .obj."""
     mesh = {
         "points": [[0.0, 0.0], [16.0, 0.0], [0.0, 16.0]],
         "coords": [[0.0, 1.0], [0.0, 0.0], [1.0, 0.0]],
@@ -114,8 +113,8 @@ def test_a_mesh_interpolates_its_vertex_alpha_by_points_not_coordinates():
 
 
 def test_a_mesh_lies_over_itself_in_layers():
-    """The first two triangles make a square, and pixel centers lie on the edge they share. The
-    third covers a corner of it again."""
+    """The first two triangles make a square, and each pixel centered on the edge they share must be
+    drawn by only one of them. The third covers a corner of the square again."""
     mesh = {
         "points": [[0.0, 0.0], [8.0, 0.0], [8.0, 8.0], [0.0, 8.0], [4.0, 0.0], [0.0, 4.0]],
         "coords": [[0.0, 0.0]] * 6,
@@ -125,13 +124,14 @@ def test_a_mesh_lies_over_itself_in_layers():
     under, over = geometry.Mesh(mesh).shape([[1, 0, 0], [0, 1, 0]], 1.0).layers(8, 8)
     assert under[1].all()
     rows, columns = np.indices((8, 8))
-    # The third triangle's long edge is neither a top nor a left one and leaves its own pixels out.
+    # The pixels centered on the third triangle's long edge are left out, since a triangle only gets
+    # the ones on its top and left edges.
     assert np.array_equal(over[1], rows + columns < 3)
 
 
 def test_the_videos_own_color_survives_the_way_to_rgb_and_back():
-    """The color steps from one pixel to the next, which a plain downscale to half size blurs by
-    over 20 levels."""
+    """The color alternates from one pixel of the half-size color planes to the next. `to_video` has
+    to keep this pattern, which a plain downscale blurs by over 20 levels."""
     core = vs.core
     gray = core.std.BlankClip(format=vs.YUV420P10, width=2, height=64, length=1, color=[500] * 3)
     red = core.std.BlankClip(gray, color=[500, 480, 600])
@@ -144,14 +144,16 @@ def test_the_videos_own_color_survives_the_way_to_rgb_and_back():
 
 
 def test_shrink_averages_by_the_area_each_pixel_covers():
-    """Four pixels into three, as OpenCV's INTER_AREA shares them."""
+    """Shrinks four pixels to three by averaging them with the same shares as OpenCV's
+    INTER_AREA."""
     image = np.array([[[0.0], [4.0], [8.0], [12.0]]], np.float32)
     rows = textures.area_weights(1, 1, 0, 1)
     columns = textures.area_weights(4, 3, 0, 3)
     assert textures.shrink(image, rows, columns)[0, :, 0] == pytest.approx([1.0, 6.0, 11.0])
 
 
-# Values from the prototype the renderer was matched to, which sampled through OpenCV.
+# The expected values come from a prototype that sampled the textures with OpenCV, which the
+# renderer was matched to.
 @pytest.mark.parametrize(
     "material, time, alpha, u, v, expected",
     [
@@ -200,9 +202,9 @@ def test_ring_ports_match_the_prototype(card, material, time, alpha, u, v, expec
     assert light[0, :3] == pytest.approx(expected, abs=1e-4)
 
 
-# Values from the game's own Freasnal_Screen_Cube program as namecards' dxbc.py runs it, with the
-# card's two grays in its empty texture slots and its camera in front of the screen's middle. The
-# pixel at 608 is the brightest star on its row.
+# Values from the game's own Freasnal_Screen_Cube program, which namecards' dxbc.py ran with the
+# card's camera and its grays for the two empty texture slots. The pixel at x 608 is on one of the
+# brightest stars in row 300.
 @pytest.mark.parametrize(
     "box, expected",
     [
@@ -217,9 +219,10 @@ def test_starfield_matches_the_game_program(card, box, expected):
     assert field[0] == pytest.approx(np.array(expected), abs=2e-4)
 
 
-# Drawn over a gray of 0.25 with the text left out, in levels of 255. A frame from the flash's
-# peak, one as it fades and one once the card settles, on the flash, the corners, the ring round
-# the screen, the circuits, the symbol, the halo, the starfield, one of 00_Dot's dots and one of
+# Pixels of the moon Dottore's card with their colors from 0 to 255, drawn over a gray of 0.25 with
+# the text left out. The first frame shows the flash at its peak, the second shows it fading, and
+# the third shows the settled card. The pins sit on the flash, the corners, the ring around the
+# screen, the circuits, the symbol, the halo, the starfield, one of 00_Dot's dots and one of
 # 01_Cube's squares.
 PINNED = {
     17: [
@@ -243,11 +246,12 @@ PINNED = {
 }
 
 
-# Rerir's pins are drawn the same way. They hold a frame as the emblem dissolves in, one as the
-# background opens and one once the card settles, on the emblem, its shadow, the flash, the panels,
-# the auras, Img6, a ray, the smoke, the line, 00_Wave's streaks, the shock ring 01_Wave, one of
-# 00_Dot's dots, one of 02_Dot's and the red ring Img3. Two of the settled frame's lie on Img6 where
-# light passes white, and they move when a draw is not held to it.
+# Rerir's pixels are drawn the same way. The emblem dissolves in during the first frame, the
+# background opens in the second, and the card has settled in the third. The pins sit on the emblem,
+# its shadow, the flash, the panels, the auras, Img6, a ray, the smoke, the line, 00_Wave's streaks,
+# the shock ring 01_Wave, one of 00_Dot's dots, one of 02_Dot's and the red ring Eff_UI_Img3. Two
+# pins of the settled frame are on a part of Img6 where the light adds up past white. They check
+# that each draw is limited to white.
 RERIR_PINNED = {
     15: [
         (554, 168, (80.32, 66.03, 71.17)),
@@ -280,9 +284,9 @@ RERIR_PINNED = {
 }
 
 
-# The dialog cards' pins hold the emblem as it grows in, as it lands and once it settles, and a
-# streak on the frames that show one. Dottore stands for the three flat cards and Shouki for the
-# one in perspective.
+# Three of the four dialog cards are flat, and Dottore's stands in for them here. Shouki's is in
+# perspective. The pins sit on the emblem as it grows in, lands and settles. Frame 9 of both cards
+# and frame 18 of Shouki's also have a pin on the first streak of light.
 DIALOG_PINNED = {
     DOTTORE: {
         9: [(672, 495, (252.63, 9.29, 8.79)), (629, 590, (174.68, 46.89, 44.62))],
@@ -296,8 +300,8 @@ DIALOG_PINNED = {
     },
 }
 
-# Rhinedottir's pins sit on what no other card draws, a Spine mesh, uv_move_new_particle and
-# scene_one_channel_particle. All three show on this frame.
+# Only Rhinedottir's card has a Spine mesh and the port scene_one_channel_particle. This frame also
+# has the port uv_move_new_particle, which Metatron's card uses too.
 RHINEDOTTIR_PINNED = {
     60: [
         (796, 486, (214.64, 217.52, 250.57)),
@@ -306,9 +310,10 @@ RHINEDOTTIR_PINNED = {
     ],
 }
 
-# Metatron's pins hold the title's glitch, the burst and the settled card. They sit on the title's
-# black copies and a star, then on the glitter, a shockwave, a ray and the title's flash, and last
-# on the noise behind the title, an aura, the line, a star chain, the title and a white corner.
+# Metatron's pins are taken at three moments. During the title's glitch they are on its black copies
+# and a star. In the burst they are on the glitter, a shockwave, a ray and the title's flash. On the
+# settled card they are on the noise behind the title, an aura, the line, a star chain, the title
+# and a white corner.
 METATRON_PINNED = {
     8: [(43, 773, (62.18, 46.57, 253.18)), (462, 761, (188.15, 170.24, 188.15))],
     26: [
@@ -335,8 +340,8 @@ CARD_PINS = {
     **DIALOG_PINNED,
 }
 
-# The text events that were scored against the in-game recordings. A new export changes them, and
-# they are taken again then.
+# Digests of the text events that were scored against the in-game recordings. Take them again after
+# a new export, since it changes the events.
 TEXT_DIGESTS = {
     STEM: "7f4519e30f82e0f0d2dc6409d9d2ceb78a82ec6501a9e0acf21b8395436a3031",
     RERIR: "92204f0ef45486f20fa053147d21547adb474087a26715206a396a63535830bd",
@@ -357,8 +362,7 @@ def drawn_over(card, frame, level):
 
 @pytest.fixture(scope="module")
 def pictures(request):
-    """The pinned frames of the tests in this run, drawn eight at once because one after another
-    they take 24 seconds."""
+    """The pinned frames of the tests in this run, drawn eight at once to save time."""
     cards = {stem: find_card(stem) for stem in CARD_PINS}
     with ThreadPoolExecutor(8) as pool:
         drawings = {}
@@ -374,24 +378,22 @@ def pictures(request):
     "stem, frame", [(stem, frame) for stem, pins in CARD_PINS.items() for frame in pins]
 )
 def test_drawn_parts_stay_within_a_level(pictures, stem, frame):
-    """Float results differ a little between CPUs. The pixels are therefore pinned within a level
-    and not by a digest."""
+    """Allows a difference of one level, because float results differ a little between CPUs."""
     picture = pictures[stem, frame].result() * 255
     for x, y, expected in CARD_PINS[stem][frame]:
         assert picture[y, x] == pytest.approx(expected, abs=1.0)
 
 
 def test_colors_past_black_or_white_are_drawn_over_as_black_or_white():
-    """Limited range video holds such colors, and the card's light would come out too dark or too
-    bright over them."""
+    """Limited range video can have such colors, which the game's 8-bit target can't store."""
     card = find_card(DOTTORE)
     for past, held in ((-0.2, 0.0), (1.3, 1.0)):
         assert np.array_equal(drawn_over(card, 45, past), drawn_over(card, 45, held))
 
 
 def test_metatron_title_is_a_picture_in_every_language(metatron):
-    """The exporter lists the title's textures by hand, and a missing one would stop the encode of
-    that language only."""
+    """namecards exports a texture of the title for each language. The encode fails in a language
+    without one."""
     titles = [
         material["sprites"]
         for material in metatron.data["materials"].values()
@@ -416,10 +418,9 @@ def test_both_travelers_get_the_card(card):
 
 @pytest.mark.parametrize("stem", [path.stem for path in data_folder().glob("*.json")])
 def test_every_language_of_a_card_builds(stem):
-    """A line names the curves it fades and slides by. One that names a curve its card's data
-    lacks would stop that cutscene's encode, and nothing short of building it shows. Every card
-    carries every subtitle language, because the card is drawn in whichever one --default-sub
-    names."""
+    """Builds all lines to check that the card's data has their fade and slide curves, since the
+    encode fails without them. A card needs all subtitle languages, because --default-sub picks the
+    one it is drawn in."""
     text = find_card(stem).text
     assert set(text.data["languages"]) == set(SUBTITLES_LANGUAGES)
     for language in text.data["languages"]:
@@ -427,8 +428,9 @@ def test_every_language_of_a_card_builds(stem):
 
 
 def test_bake_draws_each_card_frame_onto_its_own_video_frame(tmp_path, monkeypatch):
-    """Several drawers share the frames out between them, and the card's frames are spliced back
-    between the video's own."""
+    """bake deals the frames out to several clips that draw them, and splices the results back
+    between the video's own frames. A mistake in either step shows a card frame at the wrong
+    time."""
 
     class StubBurns:
         def __init__(self, *args):
@@ -450,14 +452,14 @@ def test_bake_draws_each_card_frame_onto_its_own_video_frame(tmp_path, monkeypat
     )
     baked = bake.bake(video, bake.CardJob("Cs_A", "JP", tmp_path, tmp_path))
     levels = [frame[0][0, 0] for frame in baked.frames()]
-    # Black is 64 and white 940 in 10-bit video.
+    # In limited range 10-bit video, black is 64 and white is 940, which are 876 levels apart.
     shown = [round((level - 64) / 876 * 100) for level in levels]
     assert shown == [100] * 5 + list(range(1, 41)) + [100] * 5
 
 
 def test_burns_show_each_event_on_its_own_video_frame(tmp_path):
-    """The burns start at the card's first video frame. Without -fps_mode passthrough ffmpeg
-    fills the time before it with copies of the first frame and every burn lands early."""
+    """The burns start at the card's first video frame, and -fps_mode passthrough keeps ffmpeg from
+    adding extra frames for the time before that."""
     require_filters("ass")
     job = bake.CardJob("Cs_A", "EN", tmp_path, tmp_path / "subs")
     header = BURN_HEADER.replace("{font}", "SDK_SC_Web")
@@ -475,8 +477,8 @@ def test_burns_show_each_event_on_its_own_video_frame(tmp_path):
 
 
 def test_text_looks_the_same_in_an_upscaled_video(tmp_path):
-    """libass takes blur and perspective in pixels of the video when the script names no layout
-    size."""
+    """libass measures blur and perspective in layout pixels, so the fixed layout size in
+    BURN_HEADER keeps both the same."""
     require_filters("ass")
     header = BURN_HEADER.replace("{font}", "SDK_SC_Web")
     event = (
@@ -495,9 +497,9 @@ def test_text_looks_the_same_in_an_upscaled_video(tmp_path):
 
 
 def test_running_burns_do_not_hold_their_folder(tmp_path):
-    """A cancel deletes the folder right after the worker exits, while its burns may still be
-    shutting down. Windows refuses to delete a folder that a process has as its working
-    directory."""
+    """A cancel deletes the folder right after the worker exits, while the worker's burns may still
+    be shutting down. Windows refuses to delete the working directory of a running process, so the
+    burns have to use another one."""
     require_filters("ass")
     job = bake.CardJob("Cs_A", "EN", tmp_path, tmp_path / "subs")
     header = BURN_HEADER.replace("{font}", "SDK_SC_Web")

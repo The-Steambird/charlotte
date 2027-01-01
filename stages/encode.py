@@ -38,8 +38,9 @@ X265_COLOR_TAGS = "colorprim=bt709:transfer=bt709:colormatrix=smpte170m"
 
 
 def subtitle_filter(subtitle: Path, fonts: list[Path]) -> str:
-    """libass takes a font directory rather than font files. No matrix is set because ass filter
-    uses BT.601 which source already uses."""
+    """Returns the ffmpeg filter that burns the subtitle into the video. libass loads fonts from a
+    folder, so the filter gets the one they are in. No color matrix is set because the filter uses
+    BT.601 like the source."""
     graph = f"ass=filename={filter_escape(str(subtitle))}"
     if fonts:
         graph += f":fontsdir={filter_escape(str(fonts[0].parent))}"
@@ -95,8 +96,8 @@ def encode_args(
         "-crf", str(crf),
         "-color_range", "tv",
         "-x265-params", params,
-        # Audio and subtitles are muxed in this same run because the bundled ffmpeg has no HEVC
-        # decoder, and without one a later remux gets the B-frame timestamps wrong and stutters.
+        # Audio and subtitles are muxed in this same run. The bundled ffmpeg has no HEVC decoder, so
+        # a later mux would get the B-frame timestamps wrong and the video would stutter.
         "-c:a", "copy",
         "-c:s", "copy",
     ]  # fmt: skip
@@ -152,8 +153,9 @@ def build_clip(source: Path, filtered: bool, upscale: int | None, reporter: Repo
         reporter.log("info", translate("VS_FILTER_APPLYING", script="vs/default.py"))
         clip = importlib.import_module("vs.default").filter_chain(source)
     else:
-        # BestSource finds a saved index by the file's path. The frames of a card section are
-        # stored under the same name on every run, and an old index makes reading them fail.
+        # cachemode=0 turns off the saved index, which BestSource finds by the file's path. The
+        # frames of a card section are stored under the same path on every run, and an old index
+        # makes reading them fail.
         clip = vs.core.bs.VideoSource(str(source), showprogress=False, cachemode=0)
 
     if upscale:
@@ -178,10 +180,12 @@ def worker(
     card: CardJob | None,
     section: range | None,
 ) -> None:
-    # Windows sends Ctrl+C to the worker as well and the main process handles it and stops it.
+    # Windows sends Ctrl+C to the worker as well. We ignore it here since the main process handles
+    # it and stops the worker.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     leave_efficiency_mode()
-    # A name card at 4K takes about 600 MB per thread. Four threads still keep well ahead of x265.
+    # An upscale gets fewer threads, because a name card at 4K takes about 600 MB per thread and
+    # four threads still keep well ahead of x265.
     most_threads = 4 if upscale else 8
     vs.core.num_threads = min(most_threads, max(1, multiprocessing.cpu_count() // 2))
 
@@ -223,16 +227,16 @@ def worker(
     )
     leave_efficiency_mode(process)
 
-    # Closing stdin is not enough to stop ffmpeg on a cancel.
+    # Kills ffmpeg on a cancel. After its stdin closes, it still encodes all the frames it has
+    # buffered.
     threading.Thread(target=kill_on_stop, args=(stop, process), daemon=True).start()
 
     with (
         reporter.task("ffmpeg", total=clip.num_frames, unit="frames") as ffmpeg_task,
         ThreadPoolExecutor(max_workers=1) as executor,
     ):
-        # stderr is drained on its own thread while this one feeds stdin. A full stderr pipe
-        # stalls ffmpeg, which then stops reading stdin and deadlocks both. VapourSynth stays on
-        # the main thread because of its CUDA and COM contexts.
+        # Reads stderr on its own thread while this one feeds stdin. When the stderr pipe is full,
+        # ffmpeg stops reading stdin, and this thread gets stuck too.
         stderr_future = executor.submit(parse_ffmpeg_stderr, process, ffmpeg_task, reporter)
         try:
             with process.stdin as stdin:
@@ -263,10 +267,10 @@ def encode(
     card: CardJob | None,
     section: range | None = None,
 ) -> bool:
-    """The worker runs in its own process because BestSource keeps the .ivf open for as long as
-    the VapourSynth core lives, which is the whole process, and the cleanup would fail to delete it.
-    `ffmpeg_args` holds everything after the Y4M input. Only the frames of `section` are encoded
-    when it is given."""
+    """Encodes the video and returns whether that worked. `ffmpeg_args` contains everything after
+    the Y4M input, and only the frames of `section` are encoded when it is given. BestSource can
+    keep the .ivf open after the clip is no longer used, so the worker runs in its own process to
+    let the cleanup delete the file."""
     queue = multiprocessing.Queue()
     stop = multiprocessing.Event()
     process = multiprocessing.Process(

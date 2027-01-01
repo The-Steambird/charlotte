@@ -89,14 +89,14 @@ def run_capture(reporter: Reporter, json_output: bool, pause: bool, legacy: bool
     except CharlotteError as e:
         die(str(e), reporter)
     except Exception as e:
-        # The GUI cannot read the stderr of a capture it started and gets the error as an event.
-        # The traceback is logged here because typer would print it only after the pause below.
+        # The GUI can't read the stderr of a capture it started, so the error is also sent as an
+        # event. The traceback is logged here so that it shows up before the pause below.
         message = translate("CAPTURE_CRASHED", error=repr(e))
         reporter.event("error", file="", message=message)
         log.exception(message, extra=SENT_AS_EVENT)
         raise typer.Exit(1) from e
     finally:
-        # The elevated window closes with the process, and the keys in it would go too.
+        # Keeps the elevated window open to leave time to copy the printed keys.
         if pause:
             wait_for_key()
 
@@ -241,7 +241,8 @@ def run(
     ] = False,
 ) -> None:
     clear_stale_files()
-    # The GUI passes its language as a flag, because UAC drops the environment.
+    # The GUI passes its language to the elevated key capture as a flag, because UAC drops the
+    # environment.
     if lang:
         os.environ["CHARLOTTE_LANG"] = lang
         # Translating the help texts on import already cached the default language.

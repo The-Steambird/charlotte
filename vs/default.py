@@ -13,15 +13,14 @@ setup_logging()
 
 
 def filter_chain(input_path: Path) -> VideoNode:
-    # Disable writing saved index into game dir where it might not have write permission.
+    # Only a preview saves the index. In a conversion it would end up in the working directory,
+    # which can be the game's folder, and Charlotte might not have write permission there.
     cache = BestSource.CacheMode.ABSOLUTE if previewing() else BestSource.CacheMode.NEVER
     source = BestSource(cachemode=cache, show_pretty_progress=False)
     clip = initialize_clip(clip=source.source(input_path), bits=16)
 
-    # Deblock
     deblock = deblock_qed(clip, quant=(24, 0), alpha=(1, 1), beta=(2, 2), chroma_mode=0)
 
-    # Deband
     detail_mask = (
         deband_detail_mask(clip=deblock, sigma=1.0, brz=(0.01, 0.015))
         .std.Maximum()
@@ -32,10 +31,9 @@ def filter_chain(input_path: Path) -> VideoNode:
 
     merge = core.std.MaskedMerge(clipa=deband, clipb=clip, mask=detail_mask, planes=[0])
 
-    # Output
     final = finalize_clip(clip=merge, bits=10)
 
-    # Preview (vsview only)
+    # Shows the steps in vsview and does nothing in a conversion.
     show(clip, "Source")
     compare("Deblock", clip, deblock)
     show(detail_mask, "Detail Mask")

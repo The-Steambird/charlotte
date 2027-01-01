@@ -1,3 +1,4 @@
 [build]
-# The oldest CPUs numpy runs on. Without it, rounding down is a call into the C library.
+# Builds for the oldest CPUs that numpy supports, which can round a number down with a single
+# instruction.
 rustflags = ["-C", "target-cpu=x86-64-v2"]

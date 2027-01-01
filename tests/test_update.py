@@ -99,9 +99,6 @@ def test_event_shape_fixed_regardless_of_outcome(monkeypatch, reporter, fetch):
     assert set(data) == UPDATE_FIELDS
 
 
-# --- self-apply ---
-
-
 def test_zip_asset_picks_the_zip_only():
     assets = [{"name": "keys.json"}, {"name": "charlotte-cli.exe"}]
     assert zip_asset({"assets": assets}) == {}
@@ -203,7 +200,9 @@ def test_install_bundle_rolls_back_when_a_write_fails(tmp_path):
 
 
 def interrupted_install(monkeypatch, tmp_path, error: type[BaseException]) -> Path:
-    """Stops an update with `error` at the file after pyproject.toml."""
+    """Stops an update with `error` at python.dll and returns the install folder. pyproject.toml
+    comes before python.dll in the zip to check that install_bundle still writes pyproject.toml
+    last."""
     folder = tmp_path / "app"
     (folder / "bin").mkdir(parents=True)
     names = ["charlotte-cli.exe", "bin/pyproject.toml", "bin/python.dll"]
@@ -259,7 +258,8 @@ def test_install_bundle_rejects_a_bad_bundle_before_touching_anything(tmp_path, 
 
 
 def released(tmp_path, monkeypatch, sha256: str | None = None) -> tuple[UpdateInfo, Path]:
-    """A release whose download is a real bundle, checked against `sha256` or its real digest."""
+    """Returns an update whose download is a real bundle, and the folder to install it in. The
+    update's checksum is `sha256`, or the bundle's real one when `sha256` is not given."""
     release_zip = bundle(tmp_path / "release.zip", {"charlotte/charlotte-cli.exe": b"new"})
     zip_bytes = release_zip.read_bytes()
     actual = hashlib.sha256(zip_bytes).hexdigest()
@@ -315,9 +315,6 @@ def test_clear_stale_files_removes_every_old_file_but_the_users_own(monkeypatch,
     assert sorted(path.relative_to(tmp_path).as_posix() for path in left) == kept
 
 
-# --- run_update ---
-
-
 def update_available(monkeypatch, frozen: bool = True) -> None:
     monkeypatch.setattr(utils.update, "fetch_latest_release", lambda: release("99.0.0"))
     monkeypatch.setattr(sys, "frozen", frozen, raising=False)
@@ -361,7 +358,7 @@ def test_run_update_installs_on_yes(monkeypatch, json_mode):
     run_update(reporter, json_mode)
     assert [info.latest for info in applied] == ["99.0.0"]
     assert ("update_install", {"installed": True, "reason": None}) in reporter.events
-    assert paused == ([] if json_mode else [True])  # only a console window needs holding open
+    assert paused == ([] if json_mode else [True])  # only a console window stays open
 
 
 def fail_with(error):

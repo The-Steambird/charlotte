@@ -9,7 +9,7 @@ from utils.strings import translate
 
 
 def game_font(lang: str) -> tuple[str, str]:
-    """The family name a language's lines ask for, and the game's file that carries it."""
+    """Returns the font family for text in this language and the game's file that contains it."""
     if lang == "JP":
         return "SDK_JP_Web", "ja-jp.ttf"
     return "SDK_SC_Web", "zh-cn.ttf"

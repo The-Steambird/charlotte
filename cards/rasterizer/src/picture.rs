@@ -11,14 +11,16 @@ use pyo3::prelude::*;
 /// The screen the display list places everything on.
 pub const SCREEN: [f64; 2] = [2560.0, 1440.0];
 
-/// Where a 9-sliced sprite is read along one axis. The borders are shares of the mask's rect and of
-/// the sprite.
+/// Where a 9-sliced sprite is read along one axis. `near` and `far` are the borders as shares of
+/// the mask's rect, and `sprite_near` and `sprite_far` are the same borders as shares of the
+/// sprite.
 struct NineSlice {
     near: f32,
     far: f32,
     sprite_near: f32,
     sprite_far: f32,
-    /// Where the middle piece ends, its share of the rect and its share of the sprite.
+    /// `end` is where the middle piece ends in the rect. `middle` and `sprite_middle` are the
+    /// piece's shares of the rect and of the sprite.
     end: f32,
     middle: f32,
     sprite_middle: f32,
@@ -48,8 +50,8 @@ impl NineSlice {
     }
 }
 
-/// What a SmoothMask lets through, as the game's `UNITY_UI_SMOOTHMASK` programs give it with no
-/// soft edge.
+/// What a SmoothMask lets through, calculated like in the game's `UNITY_UI_SMOOTHMASK` programs for
+/// a mask without a soft edge.
 #[pyclass(frozen)]
 pub struct Mask {
     image: Arc<Image>,
@@ -60,9 +62,10 @@ pub struct Mask {
 
 #[pymethods]
 impl Mask {
-    /// `origin` and `inverse` are the mask rect's `CornerMap`, and `fill` is the share of its width
-    /// shown from the left. `slices` has the borders of a 9-sliced mask (type 4) as shares of the
-    /// rect and of the sprite, each in Unity's order of left, bottom, right and top.
+    /// `origin` and `inverse` are the mask rect's `CornerMap`, and `fill` is the share of the
+    /// rect's width that is shown, starting from the left. `slices` has the borders of a 9-sliced
+    /// mask, first as shares of the rect and then as shares of the sprite, both in Unity's order of
+    /// left, bottom, right and top.
     #[new]
     fn new(
         texture: &Bound<Texture>,
@@ -107,8 +110,9 @@ impl Mask {
     }
 }
 
-/// How a shape is painted onto a picture. It is worked out on a grid `fine` times the picture's and
-/// averaged down, and `tile` is the left, bottom, width and height of a sprite sheet's part.
+/// How a shape is painted onto a picture. The shape is drawn on a grid with `fine` times the
+/// picture's width and height, and then averaged down to the picture. `tile` is the left, bottom,
+/// width and height of a sprite sheet's part.
 pub struct Paint<'a> {
     pub port: &'a dyn Port,
     pub alpha: f32,
@@ -118,8 +122,9 @@ pub struct Paint<'a> {
 }
 
 impl Paint<'_> {
-    /// The pixels a layer covers in the grid's row `down`, each with its column and what the mask
-    /// lets through there. `scale` takes the 1440p screen to the grid.
+    /// The pixels of the grid's row `down` that the layer covers and the mask doesn't hide. Each
+    /// comes with its column and what the mask lets through there. `scale` converts from the 1440p
+    /// screen to the grid.
     fn row_pixels(
         &self,
         layer: &Layer,
@@ -135,7 +140,7 @@ impl Paint<'_> {
         covered.filter_map(move |across| {
             let column = area.left + across;
             let x = column as f64 + 0.5;
-            // The port runs only where the mask lets something through.
+            // We don't need to run the port for pixels that the mask hides.
             let cover = self.mask.map_or(1.0, |mask| mask.cover(x, y));
             if cover <= 0.0 {
                 return None;
@@ -166,11 +171,13 @@ impl Picture<'_> {
         });
     }
 
-    /// Blends a layer on. A pixel of the picture is the average of the `fine` by `fine` ones in it.
+    /// Blends a layer onto the picture. Each pixel of the picture gets the average of the `fine` by
+    /// `fine` grid pixels inside it.
     fn blend_layer(&mut self, layer: &Layer, paint: &Paint) {
         let (area, fine) = (layer.area, paint.fine);
         let scale = self.width as f64 / SCREEN[0] * fine as f64;
-        // `Shape::each_layer` never hands over more than one row of the picture.
+        // The layer is in a single row of the picture, because `Shape::each_layer` hands over the
+        // layers of one row at a time.
         let row = area.top / fine;
         let left = area.left / fine;
         let right = area.right.div_ceil(fine);
@@ -210,7 +217,8 @@ impl Picture<'_> {
     }
 }
 
-/// The game's 8-bit target holds no more than white between two draws.
+/// Blends light onto a pixel and limits the pixel to white, because the game's 8-bit target cannot
+/// store more than that between two draws.
 fn blend(pixel: &mut [f32; 3], light: [f32; 4]) {
     let kept = 1.0 - light[3];
     for channel in 0..3 {

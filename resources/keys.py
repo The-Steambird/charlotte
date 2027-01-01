@@ -101,7 +101,7 @@ def parse_stream_keys(audio_key: object, aes_key: object) -> DecryptionKey | Non
         return None
     if not isinstance(aes_key, str) or not re.fullmatch(r"\s*[0-9A-Fa-f]{32}\s*", aes_key):
         return None
-    # audioKey is used as it is, because 7.1 keys have no filename term.
+    # From 7.1 on, the file name is no longer part of the key, so audioKey is used as it is.
     return DecryptionKey(audio_key, bytes.fromhex(aes_key))
 
 
@@ -143,7 +143,7 @@ class Keys:
             self.data = orjson.loads(self.raw)
         except orjson.JSONDecodeError as e:
             log.error(translate("KEYS_LOCAL_INVALID", path=self.path, error=e))
-            # A broken hand-edited file is left to the user, because an update would replace it.
+            # Skips the upstream check to keep the user's own edits in the broken file.
             self.nothing_upstream = True
 
     def get(self, stem: str) -> int | None:

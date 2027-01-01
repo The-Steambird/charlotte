@@ -53,8 +53,8 @@ class KeyCapture:
             self.reporter.log("info", translate("CAPTURE_STARTED"))
             with contextlib.suppress(Cancelled, KeyboardInterrupt):
                 self.loop(capture)
-            # Waiting keys are still matched after Ctrl+C or a PktMon failure. A stop from the
-            # GUI stays set, and the keys are reported without their files.
+            # After Ctrl+C or a PktMon failure, the keys that are still waiting are matched as
+            # usual. After a cancel from the GUI, they are reported without their files.
             with contextlib.suppress(Cancelled, KeyboardInterrupt):
                 self.match_pending()
             self.summarize(capture)
@@ -69,7 +69,7 @@ class KeyCapture:
         return capture
 
     def scan_game_folder(self):
-        """Lists the files new keys are matched against."""
+        """Lists the files that new keys are matched against."""
         video_dir = game_video_dir()
         if video_dir is None:
             self.reporter.log("info", translate("CAPTURE_NO_GAME_FOLDER"))
@@ -95,8 +95,9 @@ class KeyCapture:
             if capture.oversized and not warned_oversized:
                 self.reporter.log("warning", translate("CAPTURE_PACKETS_OVERSIZED"))
                 warned_oversized = True
-            # Files are read two seconds after the last key. All of a login's keys arrive in one
-            # message, and the login burst is mostly over by then.
+            # Matches the keys to files two seconds after the last new key, when the burst of login
+            # traffic is mostly over. No more keys are expected by then, because all of a login's
+            # keys arrive in one message.
             if self.pending and now - self.last_key >= 2:
                 self.match_pending()
 
@@ -107,8 +108,7 @@ class KeyCapture:
                     self.add_key(key)
 
     def add_key(self, key: FoundKey):
-        """Reports a key the first time it arrives, because the server sends the whole list at
-        every login."""
+        """Reports each key once, since the server sends all of them again at every login."""
         if (key.number, key.aes_key) in self.found:
             return
         self.found.add((key.number, key.aes_key))
@@ -128,7 +128,7 @@ class KeyCapture:
         if key.aes_key is None or not self.candidates:
             self.report_key(key, quest_id, known=False, videos=[])
             return
-        # The key goes out with its files once the burst is over.
+        # Holds the key back to report it together with its files in match_pending().
         self.pending[key.number] = (key, quest_id)
         self.last_key = time.monotonic()
 
@@ -149,7 +149,8 @@ class KeyCapture:
         )
 
     def match_pending(self):
-        """A stop partway through still reports every key, with the files found up to then."""
+        """Finds the files that the waiting keys decrypt, then reports each key with its files. If
+        it is stopped partway, all keys are still reported with the files found so far."""
         if not self.pending:
             return
         pending = self.pending

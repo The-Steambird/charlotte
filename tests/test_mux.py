@@ -53,10 +53,9 @@ def test_default_subtitle_sorted_first_and_flagged(ffmpeg, tmp_path):
 
 
 def test_encode_tail_puts_codec_args_between_maps_and_metadata(tmp_path):
-    """Video comes in on ffmpeg's stdin ahead of these args. The tail therefore starts with the
-    other inputs, places the codec options after the last -i (before it they would be read as
-    input options) and ends with the output. The .part name cannot tell ffmpeg which muxer to
-    use."""
+    """These arguments come after the encode's video input, so they start with the audio and
+    subtitle files. ffmpeg applies options to the file after them, which is why the codec options
+    follow the last -i. The format is given because ffmpeg can't tell it from the .part name."""
     _, audio, subs = make_tracks(tmp_path)
     output = tmp_path / "Cs_Test.mkv.part"
     args = mux_args(output, ["-c:v", "libx265", "-c:a", "copy"], audio, subs, **TRACKS)
@@ -70,8 +69,8 @@ def test_encode_tail_puts_codec_args_between_maps_and_metadata(tmp_path):
 
 
 def test_fonts_only_ride_with_subtitle_tracks(tmp_path):
-    """The fonts exist only for the .ass tracks. A hard-subbed output, or one whose cutscene
-    has no subtitles, must not carry them."""
+    """The fonts are only needed for the .ass tracks. A hard-subbed video and a cutscene without
+    subtitles have none, so no fonts are attached."""
     fonts = [tmp_path / "ja-jp.ttf", tmp_path / "zh-cn.ttf"]
     _, audio, subs = make_tracks(tmp_path)
     tracks = TRACKS | {"fonts": fonts}
@@ -80,8 +79,8 @@ def test_fonts_only_ride_with_subtitle_tracks(tmp_path):
 
 
 def test_font_subset_keeps_what_harfbuzz_splits_thai_into(tmp_path):
-    """HarfBuzz splits ำ into ํ and า itself because the game fonts have no shaping tables for
-    Thai, and the subset has to keep both. Tahoma ships with Windows and has all three."""
+    """The game fonts have no shaping tables for Thai, so HarfBuzz splits ำ into ํ and า. The subset
+    has to contain all three. The test uses Tahoma because it ships with Windows and has them."""
     subtitle = tmp_path / "Cs_Test_TH.ass"
     subtitle.write_text("ำ", encoding="utf-8")
     folder = tmp_path / "subs"
@@ -100,8 +99,8 @@ def test_all_streams_mapped(ffmpeg, tmp_path):
 
 
 def test_nostdin_ahead_of_the_first_input(ffmpeg, tmp_path):
-    """mux passes nothing on stdin, and without the flag ffmpeg would inherit the GUI's
-    command pipe under --json and read a byte off it per keyboard poll."""
+    """With --json, ffmpeg inherits the pipe that the GUI sends its commands through. -nostdin stops
+    ffmpeg from reading them as keyboard input."""
     video, audio, subs = make_tracks(tmp_path)
     mux(video, tmp_path / "o.mkv.part", audio, subs, **TRACKS)
     assert ffmpeg.cmd.index("-nostdin") < ffmpeg.cmd.index("-i")

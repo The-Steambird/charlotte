@@ -4,7 +4,8 @@ use numpy::{
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-/// A part of the frame in pixels, up to but not including `bottom` and `right`.
+/// A part of the frame, or of a grid finer than the frame. Its edges are in pixels, and the row at
+/// `bottom` and the column at `right` lie just outside it.
 #[derive(Clone, Copy)]
 pub struct Area {
     pub top: usize,
@@ -22,7 +23,7 @@ impl Area {
         (self.bottom - self.top) * self.width()
     }
 
-    /// The pixels the points span inside this area.
+    /// The box of whole pixels around the points, cut off at the edges of this area.
     fn spanned(&self, points: &[[f64; 2]]) -> Option<Self> {
         let span = |axis: usize, first: usize, last: usize| {
             let places = points.iter().map(|point| point[axis]);
@@ -44,7 +45,7 @@ impl Area {
     }
 }
 
-/// Which pixels of an area something covers, and their u, v and alpha.
+/// One layer of a shape, with the pixels of `area` that it covers and the u, v and alpha of each.
 pub struct Layer {
     pub area: Area,
     pub covered: Vec<bool>,
@@ -62,8 +63,8 @@ impl Layer {
     }
 }
 
-/// The map from the frame to where a point lies between three corners that stand for (0, 0), (1, 0)
-/// and (0, 1).
+/// Turns a point of the frame into its coordinates between three corners, which stand for (0, 0),
+/// (1, 0) and (0, 1).
 #[derive(Clone, Copy)]
 pub struct CornerMap {
     pub origin: [f64; 2],
@@ -118,7 +119,7 @@ impl Quad {
 
 struct Triangle {
     corners: [[f64; 2]; 3],
-    /// Which way round the corners go, as 1 or -1.
+    /// Which way round the corners go on the frame, 1 for clockwise and -1 for counterclockwise.
     turn: f64,
     corner_map: CornerMap,
     /// The u, v and alpha of each corner.
@@ -129,8 +130,8 @@ impl Triangle {
     fn edges(&self) -> [Edge; 3] {
         std::array::from_fn(|index| {
             let (corner, following) = (self.corners[index], self.corners[(index + 1) % 3]);
-            // Both triangles on an edge have to work it out from the same end to agree to the last
-            // bit.
+            // Both triangles that share an edge start it from the same end, so that rounding gives
+            // them the same edge.
             if following < corner {
                 Edge::new(following, corner, -self.turn)
             } else {
@@ -140,8 +141,8 @@ impl Triangle {
     }
 }
 
-/// A triangle's edge. A pixel centered on it counts only for a top or left edge, because two
-/// triangles that share the edge would otherwise both draw it.
+/// A triangle's edge. Like on a GPU, a pixel centered on the edge belongs to the triangle if this
+/// is a top or left edge. Pixels on an edge that two triangles share are therefore drawn once.
 struct Edge {
     start: [f64; 2],
     across: f64,
@@ -173,8 +174,9 @@ struct Mesh {
 }
 
 impl Mesh {
-    /// The second layer holds what covers a pixel for the second time and so on, because a GPU
-    /// blends every triangle onto the ones before it.
+    /// Splits the mesh into layers that are blended one after another, which lays each triangle
+    /// over the ones before it like on a GPU. At each pixel, the first triangle goes into the first
+    /// layer, the second one into the second layer, and so on.
     fn layers(&self, area: Area) -> Vec<Layer> {
         let mut layers: Vec<Layer> = Vec::new();
         for triangle in &self.triangles {
@@ -271,8 +273,8 @@ type LayerArrays<'py> = (
 
 #[pymethods]
 impl Shape {
-    /// A quad from its four corners. `inverse` is the 2x2 map of a `CornerMap` with its `origin`,
-    /// or the 3x3 one of a quad in perspective.
+    /// A quad from its four corners. A flat quad takes the `origin` and the 2x2 `inverse` of its
+    /// `CornerMap`, while a quad in perspective takes a 3x3 `inverse` and ignores `origin`.
     #[staticmethod]
     fn quad(
         outline: PyReadonlyArray2<f64>,
@@ -295,8 +297,9 @@ impl Shape {
         })
     }
 
-    /// A mesh from all of its points and, for each triangle, the corners, which way round they go,
-    /// the 2x2 map of its `CornerMap` and the u, v and alpha of each corner.
+    /// A mesh from all of its points and its triangles. Each triangle has its corners, the
+    /// direction they go round in (1 for clockwise and -1 for counterclockwise), the 2x2 matrix of
+    /// its `CornerMap`, and the u, v and alpha of each corner.
     #[staticmethod]
     fn mesh(
         points: PyReadonlyArray2<f64>,

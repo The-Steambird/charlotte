@@ -1,8 +1,9 @@
 """Finds which of the game's own video files a captured 7.1+ key decrypts.
 
-A VP9 frame that holds several frames ends in a superframe index. The index repeats its marker
-byte at both ends and lists sizes that add up to the frame. AES leaves no such structure under a
-wrong key. Over the first 300 frames, the right key passed on 26 to 49 and every wrong key on none.
+A VP9 frame that contains several smaller ones ends in a superframe index, which lists the sizes of
+those frames and has the same marker byte at both ends. A key matches a file when 3 of the file's
+first 300 frames end in such an index after decryption. On the files of 7.1, 26 to 49 of the 300
+frames passed with the right key and none with a wrong one.
 """
 
 from typing import NamedTuple
@@ -26,7 +27,8 @@ class Frame(NamedTuple):
 
 
 def unlisted_stream_files(video_dir: Path, listed: set[str]) -> list[Candidate]:
-    """Reading a file's nonce stops at its first video chunk."""
+    """Returns the 7.1+ files whose names are not in `listed`. They are recognized by the nonce in
+    their first video chunk, so only the start of each file is read."""
     candidates = []
     for path in sorted(video_dir.glob("*.usm")):
         if path.stem in listed:
@@ -41,7 +43,8 @@ def unlisted_stream_files(video_dir: Path, listed: set[str]) -> list[Candidate]:
 
 
 def video_sample(path: Path) -> list[Frame]:
-    """Frames that end inside the clear part are skipped, because their index would pass under
+    """Returns the first 300 frames of a video. Frames that end within the first 64 bytes of their
+    payload are left out. Those bytes aren't encrypted, and a superframe index there would pass with
     any key."""
     payloads = (
         (header.frame_time, payload)

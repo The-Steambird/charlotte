@@ -12,7 +12,7 @@ a = Analysis(
         ("ffmpeg.exe", "."),
     ],
     datas=[
-        ("pyproject.toml", "."),  # utils/version.py reads __version__ out of it at runtime
+        ("pyproject.toml", "."),  # utils/version.py reads the version out of it at runtime
         ("vs/*.py", "vs"),
         ("vs/ArtCNN*", "vs"),
         ("locales/*.json", "locales"),
@@ -74,8 +74,8 @@ exe = EXE(
 )
 collected = COLLECT(exe, a.binaries, a.zipfiles, a.datas, name="charlotte-cli")
 
-# COLLECT wipes dist/charlotte-cli/ on every build. The .exe and bin/ are moved into dist/ to keep
-# keys.json, Subtitle/ and output/ beside the .exe so that a rebuild wouldn't delete them.
+# COLLECT empties dist/charlotte-cli/ on each build, so this moves the .exe and bin/ up into dist/.
+# keys.json, Subtitle/ and output/ are kept there between builds.
 dist = Path(DISTPATH)
 built = Path(collected.name)
 if (dist / "bin").exists():

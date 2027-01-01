@@ -15,17 +15,16 @@ def show(clip: VideoNode, name: str) -> None:
 
 
 def boost(clip: VideoNode, gain: int = 6) -> VideoNode:
-    """Brighten dark areas to make banding steps and noise more visible."""
+    """Brightens the picture to make banding steps and noise in dark areas more visible."""
     return clip.std.Expr(f"x {gain} *")
 
 
 def diff(before: VideoNode, after: VideoNode, gain: int = 8) -> VideoNode:
-    """Amplify difference to see detail losses."""
+    """Amplifies the difference between the two clips to make lost detail visible."""
     return core.std.MakeDiff(before, after).std.Expr(f"x 32768 - {gain} * 32768 +")
 
 
 def compare(name: str, before: VideoNode, after: VideoNode) -> None:
-    """Show boosted view and diff against the input."""
     show(after, name)
     show(boost(after), f"{name} boosted")
     show(diff(before, after), f"{name} diff")

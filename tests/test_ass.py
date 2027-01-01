@@ -31,17 +31,14 @@ def convert_ass(tmp_path, text, lang="EN"):
     return ass.convert_to_ass(tmp_path / "out").read_text(encoding="utf-8")
 
 
-# --- SRT parsing ---
-
-
 def test_timing_truncated_to_centiseconds(tmp_path):
     ass = parse(tmp_path, BASIC_SRT)
     assert ass.dialog_lines[-1] == "Dialogue: 4,0:00:01.23,0:00:02.34,Default,,64,64,53,,Hello"
 
 
 def test_every_text_line_is_kept_and_joined_with_a_hard_break(tmp_path):
-    """Cs_Fontaine_LQ1403901_Edg has blocks with three text lines. The join is \\N because
-    libass and VSFilter render a soft \\n as a space under every WrapStyle but 2."""
+    """Cs_Fontaine_LQ1403901_Edg has blocks with three text lines. Renderers draw a soft \\n as a
+    space unless WrapStyle is 2, so the lines are joined with \\N."""
     ass = parse(tmp_path, "1\n00:00:01,000 --> 00:00:02,000\nOne\nTwo\nThree\n")
     assert shown_texts(ass) == [r"One\NTwo\NThree"]
 
@@ -55,7 +52,8 @@ def test_spaces_around_a_line_are_kept(tmp_path):
 
 
 def test_bom_first_block_parsed(tmp_path):
-    """22 upstream files carry a BOM. It would otherwise glue onto the first index."""
+    """22 upstream files start with a BOM, which has to be removed for the first block's index to be
+    read as a number."""
     ass = parse(tmp_path, chr(0xFEFF) + BASIC_SRT)
     assert shown_texts(ass) == ["Hello"]
 
@@ -83,12 +81,9 @@ def test_gender_tags_follow_the_traveler(tmp_path, traveler, sibling):
     assert shown_texts(ass) == [sibling]
 
 
-# --- ASS conversion ---
-
-
 def test_outline_copies_have_their_own_layers_and_no_font_color(tmp_path):
     """The copies use separate layers because renderers don't let lines on the same layer overlap.
-    The font color is removed from them because the outline is always gray in the game."""
+    The outline is always gray in the game, so the font color is removed from the copies."""
     srt = '1\n00:00:01,000 --> 00:00:02,000\n<font color="#A1B2C3">Hello</font>\n'
     ass = parse(tmp_path, srt)
     assert ass.dialog_lines[:4] == [

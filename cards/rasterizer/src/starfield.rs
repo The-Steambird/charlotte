@@ -16,17 +16,18 @@ fn power_of(value: f32, power: f32) -> f32 {
     }
 }
 
-/// The light of miHoYo/UI/Particle/Freasnal_Screen_Cube's plain pass. It draws BSKT's starfield.
+/// The light of miHoYo/UI/Particle/Freasnal_Screen_Cube's first pass, which draws the starfield on
+/// the moon Dottore's card.
 ///
-/// The fake lighting is its dark color alone, because the material scales the world normal by 0.
-/// The mask is left out, because the channel its color reads is white everywhere. The alpha comes
-/// from the regions' cover in `Card.bands`.
+/// The material scales the world normal by 0, so the shader's fake lighting always gives its dark
+/// color. The shader's mask is left out, because the one channel that multiplies the color is
+/// almost white everywhere. The alpha comes from the regions' cover in `Card.bands`.
 pub struct Starfield {
     screen: Arc<Image>,
     aspect: f64,
     tiling: [f64; 2],
     scroll: [f64; 2],
-    /// The grays that the material's empty cube map and shine texture read.
+    /// The grays that stand in for the material's empty cube map and shine texture.
     cube: f32,
     shine: f32,
     /// How far the camera stands in front of the screen's middle, in pixels of the 1440p screen.
@@ -74,8 +75,8 @@ impl Starfield {
         })
     }
 
-    /// `x` and `y` are the pixel's place on the screen, from 0 to 1 with y up. The light is held to
-    /// 1 like the game's 8-bit target.
+    /// Returns the light at a pixel. `x` and `y` are its place on the screen, from 0 to 1 with y
+    /// up. The light is limited to 1 because the game's 8-bit target cannot store more.
     pub fn light(&self, x: f64, y: f64) -> [f32; 3] {
         let across = x * self.aspect * self.tiling[0] + self.scroll[0];
         let along = y * self.tiling[1] + self.scroll[1];
@@ -93,7 +94,8 @@ impl Starfield {
             let light = light * self.brightness * self.color[channel];
             let shone = power_of(light.max(1e-4), self.shine_power) * self.shine_brightness;
             let light = (light + self.shine * (shone - light)) as f64;
-            // The program applies the fresnel twice, to the edge color and to the lerp toward it.
+            // The game's shader applies the fresnel twice, to the edge color and to the lerp toward
+            // that color.
             let light = light + fresnel * (self.edge[channel] * fresnel - light);
             (light * self.dark[channel]).min(1.0) as f32
         })

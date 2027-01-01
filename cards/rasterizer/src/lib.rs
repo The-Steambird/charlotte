@@ -1,4 +1,4 @@
-//! Draws the name cards' quads, meshes and starfield. `cards/card.py` calls it.
+//! Draws the name cards' quads, meshes and starfield for `cards/card.py`.
 
 mod geometry;
 mod material;
@@ -10,7 +10,6 @@ mod texture;
 use numpy::{PyArray1, PyArray2, PyArrayMethods};
 use pyo3::prelude::*;
 
-/// An array with a row of `COUNT` columns for each item.
 fn to_array<const COUNT: usize>(
     py: Python<'_>,
     rows: Vec<[f32; COUNT]>,
@@ -41,7 +40,7 @@ mod rasterizer {
     #[pymodule_export]
     use super::texture::Texture;
 
-    /// One of the game's shaders with a material, at a time of the material's clock.
+    /// One of the game's shaders, set up with a material and a time on the material's clock.
     #[pyclass(frozen)]
     struct Shader {
         port: Box<dyn Port>,
@@ -49,8 +48,8 @@ mod rasterizer {
 
     #[pymethods]
     impl Shader {
-        /// `port` is a name in `shaders::build_port`. `textures` maps the material's texture names
-        /// to `Texture` objects.
+        /// `port` is a name in `shaders::build_port`. `textures` maps the material's texture slots,
+        /// such as `_MainTex`, to `Texture` objects.
         #[new]
         fn new(
             port: &str,
@@ -74,8 +73,10 @@ mod rasterizer {
             })
         }
 
-        /// The light times its alpha and the alpha the blend takes, at texture coordinates. `screen`
-        /// has the x and y of the pixels' places on the screen, from 0 to 1 with y up.
+        /// Runs the shader at texture coordinates and returns four numbers for each pixel. They are
+        /// the red, green and blue light, already multiplied by the opacity, and then the alpha
+        /// that the blend uses, which is 0 for an additive material. `screen` has the x and y of
+        /// the pixels' places on the screen, from 0 to 1 with y up.
         #[pyo3(signature = (u, v, alpha, screen=None))]
         fn run<'py>(
             &self,
@@ -107,8 +108,8 @@ mod rasterizer {
         }
     }
 
-    /// Blends a shape onto an RGB picture in place. The shape lies on a grid `fine` times the
-    /// picture's and is averaged down.
+    /// Blends a shape onto an RGB picture in place. The shape is drawn on a grid with `fine` times
+    /// the picture's width and height, and then averaged down to the picture.
     #[pyfunction]
     #[allow(clippy::too_many_arguments)]
     fn draw(
@@ -139,7 +140,7 @@ mod rasterizer {
     }
 
     /// The starfield's light at the columns `x` and the rows `y` of the screen, from 0 to 1 with y
-    /// up. `unset` has the grays that the material's empty textures read.
+    /// up. `unset` has the gray that stands in for each texture the material leaves empty.
     #[pyfunction]
     #[allow(clippy::too_many_arguments)]
     fn starfield_light<'py>(

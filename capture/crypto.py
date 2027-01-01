@@ -1,10 +1,10 @@
-"""Decrypts the game's network traffic. Each message is XORed with a 4096-byte key.
+"""Decrypts the game's network traffic, in which each message is XORed with a 4096-byte key.
 
-A login starts under a fixed dispatch key in gi.json. After that, both sides use a session key built
-from a seed in two halves. The server sends its half in the login reply body, locked with RSA, where
-private keys are in secrets/. Client's half cannot be read from traffic and is determined with
-C#'s random number generator seeded with its clock in ms, so it can be found by trying every ms
-near the server's reply timestamp.
+A login starts with a fixed dispatch key from gi.json, and after that both sides use a session key
+made from a seed in two halves. The server sends its half in the login reply, encrypted with RSA,
+and the private keys for it are in secrets/. The client's half can't be read from the traffic. The
+client makes it with C#'s random number generator, seeded with its clock in ms, and we find it by
+trying every ms near the timestamp of the server's reply.
 """
 
 import base64
@@ -26,15 +26,15 @@ KEY_SIZE = 4096
 # Every game message starts and ends with these bytes.
 MAGIC_START = b"\x45\x67"
 MAGIC_END = b"\x89\xab"
-# The bytes of a message besides its header and body. No message is shorter.
+# The number of bytes in a message besides its header and body, which is also the smallest size a
+# message can have.
 FRAMING_SIZE = 12
-# 3000ms clock search at a time.
+# The search tries this many clock values at a time.
 CHUNK_MS = 3000
-# The client seeds C#'s Random with its clock and takes one of the numbers it draws as its half,
-# which may not be the first one. The search then tries the first 5 draws for every clock value.
+# Each clock value is tried with this many draws of C#'s Random. All four logins recorded by
+# 2026-10-29 used the first draw, and the rest are a margin.
 CLIENT_DRAWS = 5
-# The standard sizes of MT19937-64, the generator that turns a session seed into its key. Each
-# word it makes comes from the words 312, 311 and 156 places before it, as mersenne lays out.
+# The standard N and M of MT19937-64, the generator that turns a session seed into its key.
 MT_N = 312
 MT_M = 156
 
@@ -50,14 +50,14 @@ def load_rsa_keys() -> list:
 
 
 def xor(data: bytes, key: bytes) -> bytes:
-    """XORs `data` with `key` repeated to its length. The same call encrypts and decrypts."""
+    """XORs `data` with `key` repeated to its length, which both encrypts and decrypts."""
     stream = np.resize(np.frombuffer(key, np.uint8), len(data))
     return (np.frombuffer(data, np.uint8) ^ stream).tobytes()
 
 
 def parse(plain: bytes) -> tuple[int, bytes, bytes] | None:
-    """The command id, header and body of a decrypted message, or None on wrong key.
-    Message byte format:
+    """Returns the command id, header and body of a decrypted message, or None when the key was
+    wrong or the message lost a part. A message has this byte format:
 
         magic | command id | header size | body size | header | body | magic
           2   |     2      |      2      |     4     |  ...   | ...  |   2
@@ -72,8 +72,9 @@ def parse(plain: bytes) -> tuple[int, bytes, bytes] | None:
 
 
 def server_seeds(body: bytes, rsa_keys: list) -> list[int]:
-    """The server's half of the session seed from the body of the login reply. It is an 8-byte
-    number, locked with RSA and then base64 encoded."""
+    """Returns every number that can be the server's half of the session seed. Each comes from a
+    string in the login reply's body that one of the RSA keys decrypts to 8 bytes. The strings are
+    decoded from base64 first, because the server encodes the number after encrypting it."""
     seeds = []
     for value in fields(body).strings:
         try:
@@ -91,9 +92,10 @@ def server_seeds(body: bytes, rsa_keys: list) -> list[int]:
 
 
 def dotnet_random(seeds: np.ndarray, count: int) -> np.ndarray:
-    """A port of .NET's `new Random(seed)` with a column for each seed, giving the first `count`
-    draws as the client's `(ulong)(NextDouble() * ulong.MaxValue)`. The table is int32 because
-    C# lets it overflow and the numbers depend on that."""
+    """Returns the first `count` numbers that .NET's `new Random(seed)` draws, with a row for each
+    draw and a column for each seed. The numbers are converted like in the client, with
+    `(ulong)(NextDouble() * ulong.MaxValue)`. The generator's internal `table` is int32 because C#
+    lets its values overflow and the numbers depend on that."""
     big = 2**31 - 1
 
     def positive(values: np.ndarray) -> np.ndarray:
@@ -128,7 +130,7 @@ def dotnet_random(seeds: np.ndarray, count: int) -> np.ndarray:
 
 
 def temper(word: np.ndarray) -> np.ndarray:
-    """Scrambles one number of the state into the number the generator hands out."""
+    """Scrambles a word of the generator into the number that the generator hands out."""
     x = word ^ ((word >> 29) & 0x5555555555555555)
     x ^= (x << 17) & 0x71D67FFFEDA60000
     x ^= (x << 37) & 0xFFF7EEE000000000
@@ -136,13 +138,13 @@ def temper(word: np.ndarray) -> np.ndarray:
 
 
 def mersenne(seeds: np.ndarray, outputs: list[int]) -> np.ndarray:
-    """The numbers at the given positions of MT19937-64, with a row for each position and a
+    """Returns the numbers at the given positions of MT19937-64, with a row for each position and a
     column for each seed.
 
-    The reference code keeps 312 words and refills them all at once. This treats the words as one
-    growing list instead. The seed makes the first 312, and each word after that is made from
-    three of the words before it. Number i is word 312 + i after temper. The search needs only
-    a few numbers near the start. Only the words those numbers depend on are made."""
+    The reference code keeps 312 words and refills them all at once. Here they form one growing
+    list, so that we only have to make the words that the given positions depend on. The first 312
+    words come from the seed, and each later one comes from three earlier words. The number at
+    position i is word 312 + i after temper."""
     needed = set()
     pending = [MT_N + position for position in outputs]
     while pending:
@@ -168,9 +170,9 @@ def mersenne(seeds: np.ndarray, outputs: list[int]) -> np.ndarray:
 
 
 def session_words(seeds: np.ndarray, words: list[int]) -> np.ndarray:
-    """The given 8-byte words of each seed's session key. The game seeds one generator with the
-    session seed and uses its first number to seed a second one. The key is that second
-    generator's numbers, starting from its second."""
+    """Returns the given 8-byte words of each seed's session key. The game seeds one generator with
+    the session seed and uses its first number to seed a second one. The key consists of the second
+    generator's numbers, with its first number left out."""
     second_seeds = mersenne(seeds, [0])[0]
     return mersenne(second_seeds, [word + 1 for word in words])
 
@@ -181,9 +183,10 @@ def session_key(seed: int) -> bytes:
 
 
 def matching_seeds(message: bytes, candidates: np.ndarray) -> np.ndarray:
-    """The candidate seeds whose key turns the first two and last two bytes of `message` into the
-    magic bytes. Only the key words under those four bytes are made as it is cheaper than
-    whole keys. find_session_key checks each in full, because a wrong seed can still pass."""
+    """Returns the candidate seeds whose key turns the first two and last two bytes of `message`
+    into the magic bytes. Only the key words under those four bytes are made, to save the time that
+    whole keys would take. A wrong seed can still pass, so find_session_key checks each one in
+    full."""
     ends = [0, 1, len(message) - 2, len(message) - 1]
     words = sorted({end % KEY_SIZE // 8 for end in ends})
     key_words = dict(zip(words, session_words(candidates, words), strict=True))
@@ -201,14 +204,14 @@ def matching_seeds(message: bytes, candidates: np.ndarray) -> np.ndarray:
 def find_session_key(
     message: bytes, seeds: list[int], sent_ms: int, window_ms: int
 ) -> bytes | None:
-    """The session key that decrypts `message`, or None. `seeds` are the server's halves and
-    `sent_ms` is the timestamp, both from the login reply. The search tries every clock value
-    within `window_ms` of `sent_ms`, nearest first."""
+    """Returns the session key that decrypts `message`, or None when the search finds none. `seeds`
+    are the server's halves and `sent_ms` is the timestamp, both from the login reply. The search
+    tries every clock value within `window_ms` of `sent_ms`, nearest first."""
     offsets = np.arange(1 - window_ms, window_ms)
     offsets = offsets[np.argsort(np.abs(offsets), stable=True)]
     for start in range(0, len(offsets), CHUNK_MS):
         times = sent_ms + offsets[start : start + CHUNK_MS]
-        # C# turns the clock into a 32-bit int that keeps only its low bits.
+        # Cuts the clock to its low 32 bits, like C# does.
         clients = dotnet_random(times.astype(np.int32), CLIENT_DRAWS).ravel()
         # The session seed is the client's half XORed with the server's half.
         candidates = np.concatenate([clients ^ server for server in seeds])

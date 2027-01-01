@@ -18,9 +18,8 @@ def make_usm(tmp_path, chunks: bytes) -> USM:
 
 
 def mask_video_reference(usm: USM, data: bytearray) -> None:
-    """GICutscenes USM.cs::MaskVideo, transcribed byte for byte. decrypt_video collapses
-    this into whole-block XORs, and checking against the original rather than a previous
-    version of the port is what keeps the two from drifting as a pair."""
+    """A direct port of MaskVideo from GICutscenes' USM.cs. We compare decrypt_video with the
+    original since an older version of our own port could contain the same mistake."""
     offset = MASK_START
     size = len(data) - offset
     if size < MIN_MASKED:
@@ -37,11 +36,9 @@ def mask_video_reference(usm: USM, data: bytearray) -> None:
         data[i + offset] ^= mask[i & 0x1F]
 
 
-# --- decrypt_video ---
-
-
-# The sizes cover the threshold and every shape of trailing partial block at both block-count
-# parities, because an odd count leaves a different mask behind for the tail.
+# The sizes start at the threshold, and most leave a partial block at the end. The mask of that
+# block depends on whether the number of whole blocks before it is even or odd, so there are sizes
+# for both.
 THRESHOLD = MASK_START + MIN_MASKED
 
 
@@ -58,13 +55,13 @@ def test_decrypt_video_matches_the_reference_chain(tmp_path, size):
     usm.decrypt_video(blocks)
     mask_video_reference(usm, reference)
 
-    assert blocks != payload  # a no-op would satisfy the comparison but not the caller
+    assert blocks != payload  # the next line would also pass if both had changed nothing
     assert blocks == reference
 
 
 def test_decrypt_stream_counts_from_the_chunk_iv():
-    """Checked against AES-ECB of the counter blocks rather than a CTR cipher, because a CTR
-    cipher would share any mistake in how the IV is laid out."""
+    """The counter blocks are written out here and encrypted with AES-ECB to check the layout of the
+    IV independently of decrypt_stream."""
     key = bytes(range(16))
     data = bytearray(MASK_START + 0x20)
 
@@ -135,7 +132,7 @@ def bare_header(data_size: int, data_offset: int) -> bytes:
     return struct.pack(">4sIxBHB2xB16x", b"@SFA", data_size, data_offset, 0, 0, 0)
 
 
-# The reasons are in .claude/rules/decryption.md under read_chunks().
+# .claude/rules/decryption.md explains under read_chunks() why most of these chunks are rejected.
 @pytest.mark.parametrize(
     "data, match",
     [

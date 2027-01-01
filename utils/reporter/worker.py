@@ -6,9 +6,9 @@ from utils.reporter.base import Reporter, Task
 
 
 class QueueReporter(Reporter):
-    """Runs in the VapourSynth worker process and forwards every call onto the queue for
-    relay_worker() in the parent to replay. The worker must not touch stdout or stderr, because
-    the parent owns them and in --json mode stdout carries the event stream."""
+    """Runs in the VapourSynth worker process and puts its log lines and progress on the queue for
+    relay_worker() in the parent to replay. The worker shouldn't write to stdout or stderr itself
+    since the parent uses them for its log lines and, in --json mode, for the event stream."""
 
     def __init__(self, queue):
         self.queue = queue
@@ -26,9 +26,8 @@ class QueueReporter(Reporter):
 
 
 def relay_worker(reporter: Reporter, queue, process, stop):
-    """Drain the worker's queue onto `reporter` and return its result payload
-    (True/False), or None if the worker died without sending one. This is the
-    consumer side of the tuples QueueReporter emits."""
+    """Replays the messages in the worker's queue on `reporter` and returns the worker's result,
+    True or False, or None if the worker died without sending one."""
     tasks = {}
     with ExitStack() as stack:
 
@@ -41,11 +40,12 @@ def relay_worker(reporter: Reporter, queue, process, stop):
                 case ("progress", stage, current):
                     tasks[stage].set_completed(current)
 
-        # The short poll keeps a cancel or skip from the frontend responsive.
         try:
             while process.is_alive():
                 reporter.checkpoint()
                 try:
+                    # The timeout is short so that a cancel or skip from the frontend is noticed
+                    # quickly.
                     msg = queue.get(timeout=0.2)
                 except Empty:
                     continue
@@ -53,9 +53,10 @@ def relay_worker(reporter: Reporter, queue, process, stop):
                     return msg[1]
                 relay(msg)
         except Cancelled, Skipped, KeyboardInterrupt:
-            # The worker kills its ffmpeg when `stop` is set, which terminate() doesn't do.
-            # A worker still building the clip has no ffmpeg yet and may not
-            # notice the flag for a long time, and is terminated after the grace period.
+            # Sets `stop` to make the worker kill its ffmpeg, which terminate() doesn't do. A worker
+            # that is still building the clip has no ffmpeg yet and might take a long time to notice
+            # the flag, so it is terminated after 5 seconds. A worker with a running ffmpeg exits
+            # within 0.4 seconds (measured 2027-01-01).
             stop.set()
             process.join(5.0)
             if process.is_alive():
@@ -63,7 +64,7 @@ def relay_worker(reporter: Reporter, queue, process, stop):
                 process.join()
             raise
 
-        # A result the worker sent right before it exited can still be waiting in the queue after
+        # Messages the worker sent right before it exited can still be waiting in the queue after
         # is_alive() turned false.
         while True:
             try:

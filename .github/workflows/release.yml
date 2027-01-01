@@ -11,7 +11,8 @@ jobs:
   build-release:
     runs-on: windows-latest
     env:
-      # Builds as 0.0.0 from master because workflow_dispatch has no tag.
+      # The GUI and the zip take their version from the tag, or 0.0.0 when a run started by hand has
+      # no tag.
       VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '0.0.0' }}
     steps:
       - uses: actions/checkout@v7
@@ -38,7 +39,8 @@ jobs:
       - name: Download custom ffmpeg
         uses: ./.github/actions/download-ffmpeg
 
-      # The smoke test never runs ffmpeg and would let a release ship with one that cannot convert.
+      # The smoke test doesn't run ffmpeg, so this checks for the newest features that charlotte
+      # needs from it.
       - name: Check ffmpeg
         run: |
           $needed = @{
@@ -69,8 +71,6 @@ jobs:
             exit 1
           }
 
-      # ---- MonsieurVerite bundle -----
-
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:
@@ -83,7 +83,7 @@ jobs:
           dotnet publish gui/MonsieurVerite/MonsieurVerite.csproj
           -c Release -p:Version=${{ env.VERSION }} -o bundle/charlotte
 
-      # .zip -> charlotte/ -> charlotte-cli.exe + charlotte-gui.exe + bin/
+      # The .zip holds a charlotte/ folder with charlotte-cli.exe, charlotte-gui.exe and bin/.
       - name: Assemble bundle
         run: |
           Copy-Item dist/charlotte-cli.exe, dist/bin bundle/charlotte/ -Recurse
@@ -105,7 +105,8 @@ jobs:
           draft: true
           prerelease: false
 
-      # A second run of the same version finds the tag from the first run already on MonsieurVerite. The forced push moves it to the commit this run built.
+      # Building the same version again moves the existing tag on MonsieurVerite, which needs
+      # --force.
       - name: Tag the MonsieurVerite commit that was built
         if: startsWith(github.ref, 'refs/tags/')
         run: |

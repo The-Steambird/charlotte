@@ -22,7 +22,7 @@ UPSTREAM_WITH_NEW_KEY = {
     "list": FLAT_KEYS["list"] + [{"videoKey": 333, "videos": ["Cs_New", "Cs_New2"]}]
 }
 AES_HEX = "f9e9e1c5cf3a68deffa0a4d3df665836"
-# The audioKey goes in as it is, without a filename term.
+# The audioKey is used as it is, because from 7.1 on the file name is no longer part of the key.
 STREAM_KEYS_OF_5 = DecryptionKey(5, bytes.fromhex(AES_HEX))
 STREAM_KEYS = {
     "list": [
@@ -47,9 +47,6 @@ def read_keys(root):
     return orjson.loads((root / "keys.json").read_bytes())
 
 
-# --- calculate_key_from_filename ---
-
-
 @pytest.mark.parametrize(
     "stem, key",
     [
@@ -59,12 +56,9 @@ def read_keys(root):
     ],
 )
 def test_filename_key_of_real_files(stem, key):
-    """Each value is the combined key --crack recovers from that file's own video minus its
-    videoKey in keys.json. That keeps them independent of the function under test."""
+    """The expected values come from the videos themselves, so they don't depend on the function we
+    test. Each one is the combined key that --crack recovers, minus the videoKey in keys.json."""
     assert calculate_key_from_filename(stem) == key
-
-
-# --- find_video_key ---
 
 
 def test_find_key_in_flat_and_grouped_lists():
@@ -79,9 +73,6 @@ def test_find_version_comes_from_the_entry_not_the_group():
     assert find_video_version(FLAT_KEYS, "Cs_B") == "2.0"
     assert find_video_version(GROUPED_KEYS, "Cs_C") == "5.3"
     assert find_video_version(FLAT_KEYS, "Cs_X") is None
-
-
-# --- Keys ---
 
 
 def test_local_hit_skips_network(tmp_app_root, reporter, monkeypatch):
@@ -127,8 +118,8 @@ def test_stream_keys_need_both_fields_of_the_group(tmp_app_root, reporter, monke
 
 
 def test_missing_file_and_no_upstream_is_not_fatal(reporter, monkeypatch):
-    """The result is an empty key set rather than an exception, because every file can
-    still fall back to recovery."""
+    """The run goes on with an empty key set. For cutscenes from before 7.1, the key can still be
+    recovered from the video."""
     monkeypatch.setattr(resources.keys, "fetch_upstream_keys", lambda: None)
     assert Keys(reporter).get("Cs_A") is None
 
@@ -140,8 +131,8 @@ def test_missing_file_fetched_and_saved(tmp_app_root, reporter, monkeypatch):
 
 
 def test_broken_upstream_file_reads_as_no_key(tmp_app_root, reporter, monkeypatch):
-    """Upstream keys.json changes through outside PRs with no CI check. A broken commit has to
-    leave each file to the crack fallback, because a ValueError here would end the batch."""
+    """An outside PR can break the file upstream, because CI doesn't check keys.json. It is then
+    read as having no key, and the batch goes on."""
     write_keys(tmp_app_root, FLAT_KEYS)
     monkeypatch.setattr(resources.keys, "fetch_upstream_keys", lambda: b"{not json")
     assert Keys(reporter).get("Cs_X") is None
@@ -149,8 +140,8 @@ def test_broken_upstream_file_reads_as_no_key(tmp_app_root, reporter, monkeypatc
 
 
 def test_a_broken_local_file_is_left_for_the_user_to_fix(tmp_app_root, reporter, monkeypatch):
-    """Users paste captured keys into keys.json by hand, and an update offered over a file
-    with a typo in it would replace those keys."""
+    """Users paste captured keys into keys.json by hand. To keep those keys, no update is offered
+    when the file has a typo in it."""
     broken = b'{"list": [{"videoKey": 111, "videos": ["Cs_A"]},]}'
     (tmp_app_root / "keys.json").write_bytes(broken)
     monkeypatch.setattr(resources.keys, "fetch_upstream_keys", forbid_call)
@@ -185,9 +176,6 @@ def test_new_upstream_key_declined(tmp_app_root, reporter, monkeypatch):
     assert read_keys(tmp_app_root) == FLAT_KEYS
     assert keys.get("Cs_New") is None
     assert len(reporter.prompts) == 1
-
-
-# --- decryption_key ---
 
 
 def test_decryption_key_adds_the_filename_key(tmp_app_root, reporter, monkeypatch):

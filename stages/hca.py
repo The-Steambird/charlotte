@@ -103,9 +103,9 @@ def build_cipher_table(key: int) -> bytearray:
 
 
 def sound_mix(sound: CardSound) -> str:
-    """The filter graph that lays a card's sound over a dub. Without normalize=0 amix would turn the
-    dub down for as long as the sound plays. Every dub is 48 kHz, and without aresample amix may
-    bring the dub to the sound's rate instead."""
+    """Returns the filter graph that lays a card's sound over a dub. normalize=0 keeps amix from
+    turning the dub down. The sound is resampled to 48 kHz, the rate of all dubs, because amix uses
+    one rate for both and might pick the sound's."""
     delay = round(sound.start * 1000)
     return (
         f"[1:a]aresample=48000,adelay={delay}:all=1[sound];"

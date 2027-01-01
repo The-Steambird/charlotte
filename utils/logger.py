@@ -20,8 +20,8 @@ SENT_AS_EVENT = {"sent_as_event": True}
 
 
 class ReporterHandler(logging.Handler):
-    """Sends log lines to the GUI as events, for a run whose stderr nobody reads. A line logged
-    with SENT_AS_EVENT already reached the GUI through an event of its own and is not sent twice."""
+    """Sends log lines to the GUI as events, since it doesn't show the engine's stderr during a run.
+    Lines logged with SENT_AS_EVENT are skipped because they already have an event of their own."""
 
     def __init__(self, reporter: Reporter, level: str):
         super().__init__(level)

@@ -1,6 +1,5 @@
-"""The cipher table is checked against a transcription of the C# rather than by a round trip,
-because a round trip would encrypt with the same tables the port decrypts with and pass
-whether or not they match the original."""
+"""Checks the cipher table against a transcription of the C#, because a round trip can't find a
+mistake in it."""
 
 import random
 import struct
@@ -27,7 +26,8 @@ def hca_bytes(
     block_count: int = 2,
     data: bytes | None = None,
 ) -> bytes:
-    # Chunks carry no length of their own, and these are the strides read_header walks by.
+    # Gives each chunk the fixed size that read_header advances by, because the chunks carry no
+    # length of their own.
     chunks = (
         struct.pack(">4s4xI4x", b"fmt\x00", block_count)
         + struct.pack(">4sH10x", b"comp", block_size)
@@ -52,9 +52,10 @@ def make_hca(tmp_path) -> HCA:
 
 
 def cipher_table_reference(key1: bytes, key2: bytes) -> bytes:
-    """GICutscenes HCA.cs::InitMask case 56, transcribed line for line. build_cipher_table
-    takes t1 from the whole key at once, and the C# borrow into key2 is where the two could
-    differ."""
+    """Returns the cipher table as GICutscenes builds it, transcribed line for line from case 56 of
+    InitMask in HCA.cs. The C# has the key in two halves, and to subtract 1 it borrows from key2
+    when key1 is 0. build_cipher_table subtracts 1 from the whole key, so the test also uses two
+    keys where key1 is 0."""
 
     def create_table(key: int) -> list[int]:
         table = []
@@ -110,9 +111,6 @@ def random_keys(count: int) -> list[tuple[bytes, bytes]]:
     return [(rng.randbytes(4), rng.randbytes(4)) for _ in range(count)]
 
 
-# --- cipher table ---
-
-
 @pytest.mark.parametrize(
     "key1, key2",
     [
@@ -126,67 +124,57 @@ def test_cipher_table_matches_the_reference(key1, key2):
     assert build_cipher_table(key) == cipher_table_reference(key1, key2)
 
 
-# --- checksum ---
-
-
 def test_crc16_check_value():
-    """The table is generated from its polynomial, and the standard check value for CRC-16
-    poly 0x8005 (unreflected, zero init) pins it to the one the C# shipped."""
+    """0xFEE8 is the standard check value for CRC-16 with poly 0x8005 (unreflected, zero init). The
+    C# has the table of this CRC written out, and ours is generated."""
     assert crc16(b"123456789") == 0xFEE8
 
 
-# --- header walk ---
-
-
 def test_header_fields_parsed(tmp_path):
-    """This is the positive control for the rejections below, because a builder producing
-    nonsense would still make all of them pass."""
+    """Checks that read_header accepts an intact header from hca_bytes. The next tests break that
+    header and expect an error."""
     path = write_hca(tmp_path, hca_bytes(ciph_type=0x38, block_size=0x40, block_count=3))
     hca = HCA(path, KEY)
 
     assert hca.block_count == 3
     assert hca.block_size == 0x40
     assert hca.ciph_type == 0x38
-    assert len(hca.data) == 0x40 * 3  # bounded by the declared blocks, not end of file
-
-
-# --- header rejections ---
+    assert len(hca.data) == 0x40 * 3
 
 
 def test_truncated_header_raises(tmp_path):
-    """A bare struct.error would escape the per-file handler and end the whole batch."""
+    """HCA turns the struct.error into a CharlotteError, which the per-file handler reports before
+    it goes on to the next file."""
     path = write_hca(tmp_path, hca_bytes()[:12])
     with pytest.raises(CharlotteError, match="Corrupt HCA header"):
         HCA(path, KEY)
 
 
 def test_zero_block_size_raises(tmp_path):
-    """The C# allows it, but save() divides the stream by it, and a bare ZeroDivisionError
-    there escapes the per-file handler and kills the whole batch."""
+    """The C# allows a block size of zero. save() divides the stream by it, so read_header rejects
+    it."""
     path = write_hca(tmp_path, hca_bytes(block_size=0, block_count=0))
     with pytest.raises(CharlotteError, match="block size is zero"):
         HCA(path, KEY)
 
 
 def test_unknown_cipher_type_raises(tmp_path):
-    """Anything but 0 and 0x38 would go through the 0x38 table and come out as noise that
-    ffmpeg decodes without an error. That includes the keyless type 1, which no stream uses."""
+    """Type 1 is a keyless cipher that no stream uses. Our 0x38 table would turn such a stream into
+    noise, which ffmpeg decodes without an error."""
     path = write_hca(tmp_path, hca_bytes(ciph_type=1))
     with pytest.raises(CharlotteError, match="Invalid cipher type"):
         HCA(path, KEY)
 
 
-# --- save ---
-
-
 def test_save_overwrites_the_source_with_the_in_memory_stream(tmp_path):
-    # Zeros pass through the cipher table untouched, and a zeroed body would pass on the
-    # header edit alone.
+    # The cipher table leaves zeros unchanged. The body has other bytes too so that the decryption
+    # shows.
     body = bytes(range(0x20)) * 4
     original = hca_bytes(ciph_type=0x38, block_count=4, data=body)
     path = write_hca(tmp_path, original)
     hca = HCA(path, KEY)
     hca.decrypt()
+    assert hca.data != body
 
     hca.save()
 
@@ -207,9 +195,6 @@ def test_save_writes_each_block_crc(tmp_path):
     assert len(blocks) == 4
     for block in blocks:
         assert int.from_bytes(block[-2:]) == crc16(block[:-2])
-
-
-# --- convert ---
 
 
 def test_convert_pipes_the_stream_to_ffmpeg(ffmpeg, tmp_path):
@@ -237,15 +222,17 @@ def test_convert_mixes_a_card_sound_over_the_dub(ffmpeg, tmp_path):
 
 
 def samples(path) -> np.ndarray:
-    """A 16-bit file's samples by channel. VapourSynth hands them out as unsigned."""
+    """Returns a 16-bit file's samples by channel, turned back into signed values because
+    VapourSynth hands them out as unsigned."""
     clip = vs.core.bs.AudioSource(str(path), cachemode=0)
     frames = [[np.asarray(frame[side]) for side in range(2)] for frame in clip.frames()]
     return np.concatenate(frames, axis=1).view(np.int16).astype(int)
 
 
 def test_card_sound_changes_the_dub_only_where_it_plays(tmp_path):
-    """Metatron's sound stands in for the dub, because the bundled ffmpeg can make neither an HCA
-    nor a tone. A second of it is laid over the dub from 2 s on at half its strength."""
+    """The sound of Metatron's name card stands in for the dub, because the bundled ffmpeg can make
+    neither an HCA nor a tone. The first second of the same sound is then laid over that dub from
+    2 s on at half strength."""
     require_filters("adelay", "amix")
     source = find_card("Cs_ZD_AQ703703_BCM_Boy").sound.path
     dub = tmp_path / "dub.flac"

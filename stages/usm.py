@@ -17,12 +17,12 @@ lazy from resources.keys import DecryptionKey
 lazy from utils.reporter import Reporter
 
 
-# A payload starts data_offset bytes past byte 8 of its chunk, and the header already covers
-# the first 0x18 of those.
+# data_offset counts from byte 8 of the chunk, so it has to be at least 0x18 (32 - 8) for the
+# payload to start after the 32-byte header.
 HEADER_SIZE = 32
 MIN_DATA_OFFSET = 0x18
 
-# A video payload under the old mask:
+# A video payload under the old mask from before 7.1:
 #
 #   0x00       0x40        0x140                       end
 #    |  clear   |   head    |   chained body ...         |
@@ -68,14 +68,14 @@ def read_chunks(file_path: Path) -> Generator[tuple[ChunkHeader, bytes]]:
 
             header = ChunkHeader.from_bytes(raw)
             payload_size = header.data_size - header.data_offset - header.padding_size
-            # A data_offset inside the header would seek back and re-parse it as chunks.
+            # A data_offset below 0x18 points into the chunk's own header, so the chunk is corrupt.
             if payload_size < 0 or header.data_offset < MIN_DATA_OFFSET:
                 raise CharlotteError(translate("USM_CHUNK_CORRUPT"))
 
             fp.seek(header.data_offset - MIN_DATA_OFFSET, 1)
-            # Checked before reading because read() allocates the declared size up front and
-            # a corrupt one could ask for 4 GB. A short read would also end the walk quietly
-            # and leave a truncated .ivf that looks whole.
+            # Stops when a payload runs past the end of the file, so that a truncated .ivf isn't
+            # taken for a whole one. The check comes before the read because read() allocates the
+            # declared size up front, which can be 4 GB in a corrupt file.
             if payload_size > file_size - fp.tell():
                 raise CharlotteError(translate("USM_CHUNK_TRUNCATED"))
 
@@ -93,7 +93,7 @@ UTF_ZERO, UTF_CONSTANT, UTF_PER_ROW = 0x10, 0x30, 0x50
 
 
 def read_utf(payload: bytes) -> dict:
-    """The first row of an @UTF table, which is the only row a stream header has."""
+    """Returns the first row of an @UTF table, which is the only row a stream header has."""
     table_size = struct.unpack_from(">I", payload, 4)[0]
     table = payload[8 : 8 + table_size]
     row_at, strings_at, _, _, columns = struct.unpack_from(">HIIIH", table, 2)
@@ -121,7 +121,8 @@ def read_utf(payload: bytes) -> dict:
 
 
 def video_nonce(file_path: Path) -> int | None:
-    """None means the file uses the old mask from before 7.1."""
+    """Returns the nonce of an AES-encrypted video, or None when the file uses the old mask from
+    before 7.1 or has no video."""
     with closing(read_chunks(file_path)) as chunks:
         video_payloads = (payload for header, payload in chunks if header.signature == b"@SFV")
         video_header = next(video_payloads, None)
@@ -189,9 +190,9 @@ class USM:
         return bytes(m)
 
     def decrypt_video(self, data: bytearray) -> None:
-        """The mask resets to plaintext ^ video_mask2 after every block, which collapses
-        against the running XOR of the ciphertext blocks. stages/crack.py relies on the same
-        identity:
+        """Decrypts a video payload in place. After every block, the mask changes to that block's
+        plaintext ^ video_mask2. With the running XOR of the encrypted blocks, this whole chain
+        comes down to two cases, which stages/crack.py relies on too:
 
             even block:  plaintext = running ^ video_mask2
             odd block:   plaintext = running
@@ -199,8 +200,8 @@ class USM:
         if not is_masked(len(data)):
             return
 
-        # Word size does not matter for XOR, and uint64 words give numpy 1/8 of the
-        # elements to walk.
+        # Reads the blocks as uint64 words so that numpy has 1/8 of the elements to go through. XOR
+        # gives the same result at any word size.
         mask1 = np.frombuffer(self.video_mask1, dtype=np.uint64)
         mask2 = np.frombuffer(self.video_mask2, dtype=np.uint64)
         buf = np.frombuffer(data, dtype=np.uint8)
@@ -228,8 +229,8 @@ class USM:
     ) -> tuple[Path, list[Path]]:
         """Returns the .ivf and .hca files, and adds each to `created` as soon as it opens."""
         base_name = self.file_path.stem
-        # Streams are keyed by file name, because building and hashing a Path for every chunk cost
-        # more than decrypting the video.
+        # Streams are keyed by file name to save time. Building and hashing a Path for every chunk
+        # takes longer than decrypting the video.
         streams: dict[str, BufferedWriter] = {}
         known = {b"CRID", b"@SFV", b"@SFA", b"@CUE", b"@ALP"}
         file_size = self.file_path.stat().st_size

@@ -4,7 +4,8 @@ from pathlib import Path
 
 
 def game_data_dir() -> Path | None:
-    """The GenshinImpact_Data folder of the install the launcher registered."""
+    """Returns the game's GenshinImpact_Data folder. The install path comes from the launcher's
+    registry key."""
     try:
         with winreg.OpenKey(
             winreg.HKEY_CURRENT_USER, r"Software\Cognosphere\HYP\1_0\hk4e_global"

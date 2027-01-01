@@ -33,8 +33,8 @@ def random_keys(count: int) -> list[int]:
 
 
 def video_plaintext(rng, blocks: int) -> bytes:
-    """Compressed VP9 is close to uniform except for 00,00 and FF,FF byte pairs running
-    above chance. Those pairs are the only signal the solver has."""
+    """Random bytes with extra 00,00 and FF,FF pairs, like in compressed VP9. The solver finds the
+    mask by these bytes."""
     data = bytearray(rng.randrange(256) for _ in range(blocks * BLOCK))
     for _ in range(len(data) // 40):
         i = rng.randrange(len(data) - 1)
@@ -43,8 +43,9 @@ def video_plaintext(rng, blocks: int) -> bytes:
 
 
 def encrypt(plain: bytes, key: int) -> bytes:
-    """Inverse of the chained region of USM.decrypt_video. The running mask starts at
-    video_mask2 and resets to plaintext ^ video_mask2 after every block."""
+    """Encrypts a payload's body, which is the inverse of what USM.decrypt_video does to the blocks
+    past CIPHER_START. The mask starts as video_mask2 and changes after every block to that block's
+    plaintext ^ video_mask2."""
     mask2 = bytes(b ^ 0xFF for b in USM.build_mask(key))
     payload = bytearray(CIPHER_START)  # the head is masked separately and stays blank here
     m = mask2
@@ -60,7 +61,7 @@ def video_chunk(rng) -> bytes:
 
 
 def test_stages_cover_every_mask_entry_exactly_once():
-    """A stage that forgets an entry silently drops it from scoring."""
+    """An entry that no stage lists is left out of the scoring."""
     covered = [*stage.entries for stage in STAGES]
     assert sorted(covered) == list(range(BLOCK))
 
@@ -73,7 +74,7 @@ def test_pair_schedule_covers_every_adjacent_pair_exactly_once():
 @pytest.mark.parametrize("key", random_keys(12))
 def test_expansions_reproduce_build_mask(key):
     truth = USM.build_mask(key)
-    # The value each stage feeds its expansion, read back out of a known-good mask.
+    # The value that each expansion gets from its stage, taken from the real mask.
     seeds = {
         expand_1_2: (truth[0x01] << 8) | truth[0x02],
         expand_0: truth[0x00],
@@ -125,8 +126,8 @@ def test_crack_key_declines_too_little_video(tmp_path, reporter):
 
 
 def test_repeated_payloads_are_dealt_once(tmp_path, reporter):
-    """A repeat must neither count toward the sample floor nor reach the second pool,
-    where it would be the first pool's evidence counted twice."""
+    """A repeated payload counts once toward MIN_SAMPLE_BYTES and goes into one pool. The two pools
+    confirm each other's result, so they can't have payloads in common."""
     payload = b"DKIF" + bytes(CIPHER_START + 100 * BLOCK - 4)
     usm_file = tmp_path / "Cs_Test.usm"
     usm_file.write_bytes(b"".join(chunk(b"@SFV", payload) for _ in range(5)))
@@ -138,8 +139,9 @@ def test_repeated_payloads_are_dealt_once(tmp_path, reporter):
 
 
 def test_crack_key_declines_a_repeated_payload(tmp_path, reporter):
-    """The frame repeats past the sample floor, but a single distinct payload is declined,
-    because split-half proves nothing when both pools would see the same bytes."""
+    """One copy of this frame is long enough to reach MIN_SAMPLE_BYTES. The file is declined because
+    that copy goes into the first pool and leaves nothing in the second to confirm the key
+    against."""
     payload = b"DKIF" + bytes(CIPHER_START + 3200 * BLOCK - 4)
     usm_file = tmp_path / "Cs_Test.usm"
     usm_file.write_bytes(video_header() + b"".join(chunk(b"@SFV", payload) for _ in range(4)))
@@ -151,8 +153,8 @@ def test_crack_key_declines_a_repeated_payload(tmp_path, reporter):
 
 
 def test_split_half_rejects_disagreeing_noise():
-    """Pure noise carries no 00,00/FF,FF signal, and no key is accepted because each half
-    solves to a different mask. This is the core safety property."""
+    """Pure noise has no extra 00,00 and FF,FF pairs, so each half solves to a different mask and no
+    key is accepted."""
     rng = random.Random(11)
     left, right = Stats(), Stats()
     for i in range(30):
@@ -168,8 +170,8 @@ def test_split_half_rejects_disagreeing_noise():
 
 
 def test_is_masked_matches_decrypt_video(tmp_path):
-    """A sampler that disagrees with decrypt_video about which payloads are masked poisons
-    the statistics."""
+    """collect() samples the payloads that is_masked accepts, and they have to be the ones that
+    decrypt_video decrypts."""
     usm = USM(tmp_path / "Cs_Test.usm", DecryptionKey(0x07060504030201), None)
     threshold = MASK_START + MIN_MASKED
 

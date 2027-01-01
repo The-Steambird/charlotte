@@ -48,14 +48,16 @@ def test_section_runs_between_the_keyframes_around_the_card(card_frames, expecte
 
 
 def test_only_the_section_is_replaced(tmp_path, reporter, monkeypatch):
-    """A decoder has to get through both joins, and every frame outside has to stay as it was."""
+    """The spliced video has to decode across both joins, and the frames outside the section have to
+    stay the same."""
     require_encoders("libvpx-vp9")
     video = tmp_path / "Cs_A.ivf"
     before = [60 + index // 2 for index in range(180)]
     run_on_grays(before, ["-c:v", "libvpx-vp9", "-crf", "16", "-g", "60", "-f", "ivf", str(video)])
 
     def encode(source, reporter, ffmpeg_args, *, section=None, **kwargs):
-        """Draws a flat gray where the card goes, and gives both passes the stored frames."""
+        """When there is a section, this stores a gray frame for each of its frames as the drawn
+        card. The calls without one are the two VP9 passes, which run on those frames."""
         if section:
             run_on_grays([200] * len(section), ffmpeg_args)
         else:
