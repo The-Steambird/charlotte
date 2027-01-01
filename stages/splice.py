@@ -42,7 +42,8 @@ def card_section(packets: list[Packet], card_frames: range) -> range:
     keyframes = [index for index, packet in enumerate(packets) if packet.is_keyframe]
     start = max(index for index in keyframes if index <= card_frames.start)
     after = (index for index in keyframes if index >= card_frames.stop)
-    return range(start, next(after, len(packets)))
+    stop = next(after, len(packets))
+    return range(start, stop)
 
 
 def vp9_args(number: int, pass_log: Path) -> list[str]:

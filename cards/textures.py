@@ -58,7 +58,8 @@ class Textures:
         if (name, level) not in self.loaded:
             with np.load(self.folder / f"{name}.npz") as stored:
                 last = min(level, len(stored.files) - 1)
-                pixels = stored[f"level{last}" if last else "pixels"]
+                key = f"level{last}" if last else "pixels"
+                pixels = stored[key]
             wraps = self.wraps.get(name, ("repeat", "repeat"))
             self.loaded[name, level] = rasterizer.Texture(pixels, wraps, name in self.linear)
         return self.loaded[name, level]

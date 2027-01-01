@@ -171,7 +171,8 @@ def session_words(seeds: np.ndarray, words: list[int]) -> np.ndarray:
     """The given 8-byte words of each seed's session key. The game seeds one generator with the
     session seed and uses its first number to seed a second one. The key is that second
     generator's numbers, starting from its second."""
-    return mersenne(mersenne(seeds, [0])[0], [word + 1 for word in words])
+    second_seeds = mersenne(seeds, [0])[0]
+    return mersenne(second_seeds, [word + 1 for word in words])
 
 
 def session_key(seed: int) -> bytes:

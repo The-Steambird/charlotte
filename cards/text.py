@@ -116,15 +116,15 @@ def ass_alpha(alpha: float) -> str:
     return f"&H{round(255 * (1 - alpha)):02X}&"
 
 
-def boundary_ms(frame: int) -> int:
+def boundary_centiseconds(frame: int) -> int:
     """The event boundary ahead of a frame, in the middle of the frame before it. On the frame's own
     time it would come late for some frames, because ffmpeg truncates their times to a millisecond.
     """
-    return round((frame - 0.5) / FPS * 100) * 10
+    return round((frame - 0.5) / FPS * 100)
 
 
 def timestamp(frame: int) -> str:
-    minutes, centiseconds = divmod(boundary_ms(frame) // 10, 6000)
+    minutes, centiseconds = divmod(boundary_centiseconds(frame), 6000)
     hours, minutes = divmod(minutes, 60)
     return f"{hours}:{minutes:02}:{centiseconds // 100:02}.{centiseconds % 100:02}"
 
@@ -151,13 +151,12 @@ def text_copies(effects: dict) -> list[TextCopy]:
     dx, dy = outline["distance"]
     sx, sy = shadow["distance"]
     around = [(dx, dy), (dx, -dy), (-dx, dy), (-dx, -dy)]
-    shade = (shadow["color"], shadow["alpha"], 0)
-    return [
-        *(TextCopy(x + sx, y + sy, *shade, outlined=True) for x, y in around),
-        TextCopy(sx, sy, *shade, outlined=False),
-        *(TextCopy(x, y, outline["color"], 1.0, 1, outlined=True) for x, y in around),
-        TextCopy(0, 0, "&HFFFFFF&", 1.0, 2, outlined=False),
-    ]
+    color, alpha = shadow["color"], shadow["alpha"]
+    copies = [TextCopy(x + sx, y + sy, color, alpha, layer=0, outlined=True) for x, y in around]
+    copies.append(TextCopy(sx, sy, color, alpha, layer=0, outlined=False))
+    copies += [TextCopy(x, y, outline["color"], 1.0, layer=1, outlined=True) for x, y in around]
+    copies.append(TextCopy(0, 0, "&HFFFFFF&", 1.0, layer=2, outlined=False))
+    return copies
 
 
 class Placement:
@@ -198,10 +197,10 @@ class CardText:
         self.placement = Placement(data["placement"])
         # The card runs ahead of the video by the lead at both ends. The 1e-6 keeps a time that
         # falls on a frame from rounding up to the next one.
-        show, lead = data["show"] / 1000, data["lead"]
+        show, hide, lead = data["show"] / 1000, data["hide"] / 1000, data["lead"]
         self.first = math.ceil((show - lead) * FPS - 1e-6)
-        self.last = math.ceil((data["hide"] / 1000 - lead) * FPS - 1e-6) - 1
-        self.times = [frame / FPS - show + lead for frame in range(self.first, self.last + 1)]
+        end = math.ceil((hide - lead) * FPS - 1e-6)
+        self.times = [frame / FPS - show + lead for frame in range(self.first, end)]
 
     def spans(self, line: dict) -> list[tuple]:
         """The runs of frames a line looks the same in. Each is its first frame, the one after its
@@ -217,7 +216,8 @@ class CardText:
         states = []
         for t in self.times:
             alpha = round(evaluate(fade, t) * evaluate(curves["content"], t), 3)
-            states.append((alpha, round(evaluate(slide, t) - rest, 2), evaluate(outline_fade, t)))
+            offset = round(evaluate(slide, t) - rest, 2)
+            states.append((alpha, offset, evaluate(outline_fade, t)))
         out = []
         start = self.first
         for state, frames in groupby(states):
@@ -230,18 +230,19 @@ class CardText:
         """One copy of a line with the middle of its ink on a card point. `rest` is the line's
         `text_shape` where it rests."""
         _, rest_across, rest_down, rest_lean = rest
-        (x, y), frx, fry, flat = self.placement.frame(x, y)
+        (org_x, org_y), frx, fry, flat = self.placement.frame(x, y)
         turned, across, down, lean = text_shape(line, flat)
         # \pos places the middle of the line's box. `ink` is the offset from there to the middle of
         # its ink at rest, and a unit of \fax moves that by `ink_per_shear`.
         ink_x, ink_y = line["ink"]
-        ink_x = across / rest_across * (ink_x + (lean - rest_lean) * line["ink_per_shear"])
-        ink_y = down / rest_down * ink_y
+        ink_x += (lean - rest_lean) * line["ink_per_shear"]
+        pos_x = org_x - across / rest_across * ink_x
+        pos_y = org_y - down / rest_down * ink_y
         tilt = tilt_tags(frx, fry)
         if tilt or abs(turned) > 5e-4:
-            tilt = rf"\org({x:.3f},{y:.3f})\frz{turned:.3f}{tilt}"
+            tilt = rf"\org({org_x:.3f},{org_y:.3f})\frz{turned:.3f}{tilt}"
         tags = (
-            rf"\an5\pos({x - ink_x:.3f},{y - ink_y:.3f}){tilt}"
+            rf"\an5\pos({pos_x:.3f},{pos_y:.3f}){tilt}"
             + text_tags(line, across * line["widen"], down, lean, self.data["text_blur"])
             + rf"\1c{color}\1a{ass_alpha(alpha)}"
         )
@@ -256,7 +257,8 @@ class CardText:
     def line_events(self, index: int, line: dict) -> list[str]:
         copies = text_copies(self.effects[line["effects"]])
         rest_x, rest_y = line["rest"]
-        rest = text_shape(line, self.placement.frame(rest_x, rest_y)[3])
+        _, _, _, flat = self.placement.frame(rest_x, rest_y)
+        rest = text_shape(line, flat)
         out = []
         for start, end, alpha, offset, outline_alpha in self.spans(line):
             if alpha <= 0:

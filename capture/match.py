@@ -54,11 +54,11 @@ def video_sample(path: Path) -> list[Frame]:
             break
         # Each frame starts with a 12-byte header that holds its length. The first payload also
         # has the 32-byte IVF file header in front of that.
-        start = 32 if number == 0 else 0
-        frame_at = start + 12
+        header_at = 32 if number == 0 else 0
+        frame_at = header_at + 12
         if len(payload) < frame_at:
             continue
-        frame_size = int.from_bytes(payload[start : start + 4], "little")
+        frame_size = int.from_bytes(payload[header_at : header_at + 4], "little")
         end = frame_at + frame_size
         if end <= MASK_START or end > len(payload):
             continue

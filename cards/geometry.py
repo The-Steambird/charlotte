@@ -3,6 +3,8 @@
 Points come in pixels of the 1440p screen, and `scale` takes them to the frame.
 """
 
+import math
+
 lazy import numpy as np
 lazy import rasterizer
 
@@ -23,11 +25,14 @@ def corner_map(corners):
 
 def square_to_quad(points):
     """The projective map from (0, 0), (1, 0), (0, 1) and (1, 1) to the four points."""
-    rows, targets = [], []
+    rows = []
+    targets = []
     for (u, v), (x, y) in zip([(0, 0), (1, 0), (0, 1), (1, 1)], points, strict=True):
-        rows += [[u, v, 1, 0, 0, 0, -u * x, -v * x], [0, 0, 0, u, v, 1, -u * y, -v * y]]
+        rows.append([u, v, 1, 0, 0, 0, -u * x, -v * x])
+        rows.append([0, 0, 0, u, v, 1, -u * y, -v * y])
         targets += [x, y]
-    return np.append(np.linalg.solve(rows, targets), 1).reshape(3, 3)
+    entries = np.linalg.solve(rows, targets)
+    return np.append(entries, 1).reshape(3, 3)
 
 
 def quad(corners: list, scale: float) -> rasterizer.Shape:
@@ -68,19 +73,24 @@ class Mesh:
         the place of its own."""
         matrix = np.asarray(matrix, np.float64) * scale
         points = self.points if points is None else np.asarray(points, np.float64)
-        points = points @ matrix[:, :2].T + matrix[:, 2]
-        corners = points[self.faces]
+        placed = points @ matrix[:, :2].T + matrix[:, 2]
+        corners = placed[self.faces]
         edges = corners[:, 1:] - corners[:, :1]
         areas = np.linalg.det(edges)
         # A Spine bone scaled to nothing leaves triangles of no area, and a GPU skips them.
         solid = np.abs(areas) >= 1e-12
         return rasterizer.Shape.mesh(
-            points,
+            placed,
             corners[solid],
             np.sign(areas[solid]),
             np.linalg.inv(edges[solid].swapaxes(1, 2)),
             self.reads[solid],
         )
+
+
+def first_center(positions, size: int):
+    """The first pixel of an axis whose center lies at or past each position."""
+    return np.clip(np.ceil(positions - 0.5), 0, size).astype(np.int64)
 
 
 def fill_rings(rings: list, width: int, height: int, scale: float):
@@ -93,26 +103,26 @@ def fill_rings(rings: list, width: int, height: int, scale: float):
     edges = edges[edges[:, 1] != edges[:, 3]]
     # An edge crosses the rows whose centers lie at or past its smaller y and before its larger y.
     tall, wide = height * SUPER, width * SUPER
-    first = np.clip(np.ceil(np.minimum(edges[:, 1], edges[:, 3]) - 0.5), 0, tall).astype(np.int64)
-    last = np.clip(np.ceil(np.maximum(edges[:, 1], edges[:, 3]) - 0.5), 0, tall).astype(np.int64)
+    first = first_center(np.minimum(edges[:, 1], edges[:, 3]), tall)
+    last = first_center(np.maximum(edges[:, 1], edges[:, 3]), tall)
     counts = last - first
     crossed = np.repeat(np.arange(len(edges)), counts)
-    rows = np.arange(counts.sum()) - np.repeat(np.cumsum(counts) - counts - first, counts)
+    starts = np.cumsum(counts) - counts
+    rows = first[crossed] + np.arange(len(crossed)) - starts[crossed]
     x0, y0, x1, y1 = edges[crossed].T
     x = x0 + (rows + 0.5 - y0) * (x1 - x0) / (y1 - y0)
     # A crossing toggles every pixel whose center lies right of it.
-    columns = np.clip(np.ceil(x - 0.5), 0, wide).astype(np.int64)
+    columns = first_center(x, wide)
 
     # Only the box round the crossings is filled, widened to whole pixels of the frame.
-    top, left = rows.min() // SUPER * SUPER, columns.min() // SUPER * SUPER
-    bottom = -(-(rows.max() + 1) // SUPER) * SUPER
-    right = min(-(-columns.max() // SUPER) * SUPER, wide)
-    toggles = np.zeros((bottom - top, right - left + 1), np.uint8)
-    np.add.at(toggles, (rows - top, columns - left), 1)
+    top = rows.min() // SUPER
+    bottom = rows.max() // SUPER + 1
+    left = columns.min() // SUPER
+    right = math.ceil(columns.max() / SUPER)
+    toggles = np.zeros(((bottom - top) * SUPER, (right - left) * SUPER + 1), np.uint8)
+    np.add.at(toggles, (rows - top * SUPER, columns - left * SUPER), 1)
     inside = np.bitwise_xor.accumulate(toggles[:, :-1] & 1, axis=1)
-    box = inside.reshape(-1, SUPER, inside.shape[1] // SUPER, SUPER).sum(
-        axis=(1, 3), dtype=np.uint8
-    )
+    blocks = inside.reshape(bottom - top, SUPER, right - left, SUPER)
     out = np.zeros((height, width), np.float32)
-    out[top // SUPER : bottom // SUPER, left // SUPER : right // SUPER] = box / SUPER**2
+    out[top:bottom, left:right] = blocks.sum(axis=(1, 3), dtype=np.uint8) / SUPER**2
     return out

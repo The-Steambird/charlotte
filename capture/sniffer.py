@@ -39,15 +39,17 @@ class Kcp:
         self.skipped = 0
 
     def feed(self, data: bytes, now: float) -> list[bytes]:
+        header_size = 32
         pos = 0
-        while pos + 32 <= len(data):
+        while pos + header_size <= len(data):
             conv, _, cmd, frg, _, _, sn, _, size = struct.unpack_from("<IIBBHIIII", data, pos)
-            end = pos + 32 + size
+            start = pos + header_size
+            end = start + size
             # A segment the capture cut short is treated as missed.
             if end > len(data):
                 break
             if conv == self.conv and cmd == 81 and sn >= self.next:
-                self.pending[sn] = (frg, data[pos + 32 : end])
+                self.pending[sn] = (frg, data[start:end])
             pos = end
 
         messages = self.drain()
@@ -153,7 +155,8 @@ class Sniffer:
 
         kcp = self.kcp.get(from_server)
         if kcp is None:
-            kcp = self.kcp[from_server] = Kcp(int.from_bytes(payload[:4], "little"))
+            kcp = Kcp(int.from_bytes(payload[:4], "little"))
+            self.kcp[from_server] = kcp
         commands = []
         for message in kcp.feed(payload, now):
             commands += self.decrypt(message, from_server)
@@ -176,7 +179,10 @@ class Sniffer:
 
         parsed = parse(xor(message, self.key))
         if parsed is not None:
-            commands = [self.command(parsed, from_server)]
+            command_id, header, body = parsed
+            if from_server and not self.session:
+                self.read_seeds(header, body)
+            commands = [Command(command_id, body, from_server)]
             if self.waiting and self.seeds:
                 commands += self.recover()
             return commands
@@ -222,16 +228,15 @@ class Sniffer:
             if parsed is None:
                 self.broken += 1
             else:
-                commands.append(self.command(parsed, from_server))
-        self.waiting, self.waiting_bytes = [], 0
+                command_id, _, body = parsed
+                commands.append(Command(command_id, body, from_server))
+        self.waiting = []
+        self.waiting_bytes = 0
         return commands
 
-    def command(self, parsed: tuple[int, bytes, bytes], from_server: bool) -> Command:
-        command_id, header, body = parsed
-        if from_server and not self.session:
-            seeds = server_seeds(body, self.rsa_keys)
-            if seeds:
-                self.seeds = seeds
-                header_fields = dict(fields(header).varints)
-                self.sent_ms = header_fields.get(6, 0)
-        return Command(command_id, body, from_server)
+    def read_seeds(self, header: bytes, body: bytes):
+        seeds = server_seeds(body, self.rsa_keys)
+        if seeds:
+            self.seeds = seeds
+            header_fields = dict(fields(header).varints)
+            self.sent_ms = header_fields.get(6, 0)

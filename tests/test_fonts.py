@@ -2,6 +2,7 @@ import pytest
 
 import resources.fonts
 
+from conftest import forbid_call
 from resources.fonts import fetch_fonts
 
 
@@ -25,9 +26,7 @@ def local_font(tmp_app_root, name):
 def test_local_fonts_skip_game_lookup(tmp_app_root, monkeypatch):
     local_font(tmp_app_root, "ja-jp.ttf")
     local_font(tmp_app_root, "zh-cn.ttf")
-    monkeypatch.setattr(
-        resources.fonts, "game_font_dir", lambda: pytest.fail("registry looked up needlessly")
-    )
+    monkeypatch.setattr(resources.fonts, "game_font_dir", forbid_call)
     assert [font.name for font in fetch_fonts()] == ["ja-jp.ttf", "zh-cn.ttf"]
 
 

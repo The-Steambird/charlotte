@@ -24,22 +24,22 @@ class InterruptedReporter(FakeReporter):
 
 
 class FakeProcess:
-    def __init__(self, alive: int = 10, stubborn: bool = False):
-        self.alive = alive
+    def __init__(self, live_polls: int = 10, stubborn: bool = False):
+        self.live_polls = live_polls
         self.stubborn = stubborn
         self.terminated = False
 
     def is_alive(self):
-        self.alive -= 1
-        return self.alive > 0
+        self.live_polls -= 1
+        return self.live_polls >= 0
 
     def terminate(self):
         self.terminated = True
-        self.alive = 0
+        self.live_polls = 0
 
     def join(self, timeout=None):
         if not self.stubborn:
-            self.alive = 0
+            self.live_polls = 0
 
 
 def relay(reporter, q, process=None):
@@ -94,12 +94,12 @@ def test_relay_drains_a_result_the_dying_worker_left_behind(reporter):
     flushes as the process exits."""
     q = loaded_queue(("log", "info", "done"), ("result", True))
 
-    assert relay(reporter, q, FakeProcess(alive=1)) is True
+    assert relay(reporter, q, FakeProcess(live_polls=0)) is True
     assert reporter.logs == [("info", "done")]
 
 
 def test_relay_returns_none_when_the_worker_sent_no_result(reporter):
-    assert relay(reporter, queue.Queue(), FakeProcess(alive=1)) is None
+    assert relay(reporter, queue.Queue(), FakeProcess(live_polls=0)) is None
 
 
 @pytest.mark.parametrize(

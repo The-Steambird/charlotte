@@ -24,7 +24,10 @@ class DecryptionKey(NamedTuple):
 
 
 def wrap_key(value: int) -> int:
-    return (value & KEY_MASK) or 1 << 56
+    wrapped = value & KEY_MASK
+    if wrapped == 0:
+        return 1 << 56
+    return wrapped
 
 
 def calculate_key_from_filename(filename: str) -> int:
@@ -94,12 +97,9 @@ def find_video_version(data: dict, filename: str) -> str | None:
 
 
 def parse_stream_keys(audio_key: object, aes_key: object) -> DecryptionKey | None:
-    if not (
-        isinstance(audio_key, int)
-        and 0 <= audio_key <= KEY_MASK
-        and isinstance(aes_key, str)
-        and re.fullmatch(r"\s*[0-9A-Fa-f]{32}\s*", aes_key)
-    ):
+    if not isinstance(audio_key, int) or not 0 <= audio_key <= KEY_MASK:
+        return None
+    if not isinstance(aes_key, str) or not re.fullmatch(r"\s*[0-9A-Fa-f]{32}\s*", aes_key):
         return None
     # audioKey is used as it is, because 7.1 keys have no filename term.
     return DecryptionKey(audio_key, bytes.fromhex(aes_key))

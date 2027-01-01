@@ -116,7 +116,8 @@ def plan_stages() -> list[Stage]:
     stages = []
     for expand, span, beam, entries in order:
         known.update(entries)
-        pairs = tuple(j for j in range(BLOCK - 1) if j not in scored and {j, j + 1} <= known)
+        scorable = [j for j in range(BLOCK - 1) if j in known and j + 1 in known]
+        pairs = tuple(j for j in scorable if j not in scored)
         scored.update(pairs)
         stages.append(Stage(expand, span, beam, entries, pairs))
     return stages

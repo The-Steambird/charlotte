@@ -41,9 +41,8 @@ def test_every_lookup_names_an_english_key_with_its_placeholders():
         key = call.args[0]
         assert isinstance(key, ast.Constant), ast.unparse(call)
         assert key.value in ENGLISH, key.value
-        assert {keyword.arg for keyword in call.keywords} == placeholders(ENGLISH[key.value]), (
-            key.value
-        )
+        given = {keyword.arg for keyword in call.keywords}
+        assert given == placeholders(ENGLISH[key.value]), key.value
         used.add(key.value)
 
     assert used == set(ENGLISH)

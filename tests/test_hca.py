@@ -19,9 +19,6 @@ from utils.ffmpeg import run_ffmpeg
 
 KEY = DecryptionKey(0x77665544332211)
 
-# Chunks carry no length of their own, and these are the strides read_header walks by.
-CHUNK_SIZES = {b"fmt\x00": 16, b"comp": 16, b"ciph": 6}
-
 
 def hca_bytes(
     *,
@@ -30,27 +27,18 @@ def hca_bytes(
     block_count: int = 2,
     data: bytes | None = None,
 ) -> bytes:
-    chunks: list[tuple[bytes, dict]] = [
-        (b"fmt\x00", {8: (">I", block_count)}),
-        (b"comp", {4: (">H", block_size)}),
-        (b"ciph", {4: (">H", ciph_type)}),
-    ]
-
-    header = bytearray(8)
-    header[0:4] = b"HCA\x00"
-    struct.pack_into(">H", header, 4, 0x0200)
-    for tag, fields in chunks:
-        base = len(header)
-        header += bytearray(CHUNK_SIZES[tag])
-        header[base : base + 4] = tag
-        for offset, (fmt, value) in fields.items():
-            struct.pack_into(fmt, header, base + offset, value)
-
-    header += bytearray(2)  # checksum slot
-    struct.pack_into(">H", header, 6, len(header))  # data_offset
+    # Chunks carry no length of their own, and these are the strides read_header walks by.
+    chunks = (
+        struct.pack(">4s4xI4x", b"fmt\x00", block_count)
+        + struct.pack(">4sH10x", b"comp", block_size)
+        + struct.pack(">4sH", b"ciph", ciph_type)
+    )
+    checksum = bytes(2)
+    data_offset = 8 + len(chunks) + len(checksum)
+    header = struct.pack(">4sHH", b"HCA\x00", 0x0200, data_offset) + chunks + checksum
 
     body = bytes(block_size * block_count) if data is None else data
-    return bytes(header) + bytes(body)
+    return header + body
 
 
 def write_hca(tmp_path, blob: bytes):
@@ -260,8 +248,10 @@ def test_card_sound_changes_the_dub_only_where_it_plays(tmp_path):
     nor a tone. A second of it is laid over the dub from 2 s on at half its strength."""
     require_filters("adelay", "amix")
     source = find_card("Cs_ZD_AQ703703_BCM_Boy").sound.path
-    names = ("dub", "short", "alone", "mixed")
-    dub, short, alone, mixed = (tmp_path / f"{name}.flac" for name in names)
+    dub = tmp_path / "dub.flac"
+    short = tmp_path / "short.flac"
+    alone = tmp_path / "alone.flac"
+    mixed = tmp_path / "mixed.flac"
     _, encoder = AUDIO_CODECS["flac"]
     run_ffmpeg(["-i", str(source), "-ar", "48000", *encoder, str(dub)], "dub")
     run_ffmpeg(["-i", str(source), "-t", "1", *encoder, str(short)], "short")

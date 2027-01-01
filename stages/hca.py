@@ -23,7 +23,10 @@ def crc16_table() -> tuple[int, ...]:
     for i in range(256):
         crc = i << 8
         for _ in range(8):
-            crc = ((crc << 1) ^ crc16_poly if crc & 0x8000 else crc << 1) & 0xFFFF
+            top_bit = crc & 0x8000
+            crc = (crc << 1) & 0xFFFF
+            if top_bit:
+                crc ^= crc16_poly
         table.append(crc)
     return tuple(table)
 

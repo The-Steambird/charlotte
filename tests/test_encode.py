@@ -56,9 +56,11 @@ def test_upscale_keeps_the_colors(source, color):
 )
 def test_effort_knobs_ride_only_with_the_slow_presets(preset, slow):
     effort = {"bframes=8", "rd=4", "b-intra=1"}
-    params = set(flag_value(encode_args(DEFAULT_CRF, preset), "-x265-params").split(":"))
+    expected = effort if slow else set()
+    cmd = encode_args(DEFAULT_CRF, preset)
+    params = set(flag_value(cmd, "-x265-params").split(":"))
     assert "psy-rd=2.0" in params
-    assert params & effort == (effort if slow else set())
+    assert params & effort == expected
 
 
 @pytest.mark.parametrize(
@@ -75,7 +77,7 @@ def test_color_tags_go_through_x265_only():
     """-colorspace on an untagged Y4M input makes ffmpeg convert, not tag."""
     cmd = encode_args(DEFAULT_CRF, DEFAULT_PRESET)
     assert flag_value(cmd, "-x265-params").endswith(X265_COLOR_TAGS)
-    assert not {"-colorspace", "-color_primaries", "-color_trc"} & set(cmd)
+    assert {"-colorspace", "-color_primaries", "-color_trc"}.isdisjoint(cmd)
 
 
 # --- ffmpeg output ---
@@ -173,9 +175,7 @@ def test_subtitle_rendered_at_frame_size_only_during_its_cue(tmp_path):
 
     width, height, frames = 1920, 1080, 4
     frame = bytes(width * height * 3 // 2)
-    y4m = b"YUV4MPEG2 W1920 H1080 F1:1 Ip A1:1 C420mpeg2\n" + b"FRAME\n".join(
-        [b""] + [frame] * frames
-    )
+    y4m = b"YUV4MPEG2 W1920 H1080 F1:1 Ip A1:1 C420mpeg2\n" + (b"FRAME\n" + frame) * frames
     raw = tmp_path / "out.yuv"
     result = subprocess.run(
         [

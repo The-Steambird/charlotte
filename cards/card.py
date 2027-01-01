@@ -103,7 +103,8 @@ class Card:
             scale = picture.shape[1] / SCREEN[0] * fine
             tile = draw.get("tile", (0, 0, 1, 1))
             mask = self.mask(draw["smooth_mask"], scale) if "smooth_mask" in draw else None
-            shader, shape = self.shader(draw), self.shape(draw, scale)
+            shader = self.shader(draw)
+            shape = self.shape(draw, scale)
             rasterizer.draw(picture, shader, shape, draw["alpha"], tile, fine, mask)
         return picture
 
@@ -122,10 +123,12 @@ class Card:
         names = material["textures"]
         if "sprite" in draw:
             names = names | {"_MainTex": draw["sprite"]}
-        levels, shared = material.get("mips", {}), material.get("mip", 0)
-        textures = {
-            slot: self.textures.get(name, levels.get(name, shared)) for slot, name in names.items()
-        }
+        levels = material.get("mips", {})
+        shared_level = material.get("mip", 0)
+        textures = {}
+        for slot, name in names.items():
+            level = levels.get(name, shared_level)
+            textures[slot] = self.textures.get(name, level)
         return rasterizer.Shader(
             draw["port"],
             material["keywords"],
@@ -172,8 +175,12 @@ class Card:
         y0, y1, x0, x1 = box
         rows = area_weights(tall_screen, height, y0, y1)
         columns = area_weights(wide_screen, width, x0, x1)
-        x = (np.arange(columns[0], columns[0] + columns[1].max() + 1) + 0.5) / wide_screen
-        y = 1 - (np.arange(rows[0], rows[0] + rows[1].max() + 1) + 0.5) / tall_screen
+        left, column_index, _ = columns
+        top, row_index, _ = rows
+        right = left + column_index.max() + 1
+        bottom = top + row_index.max() + 1
+        x = (np.arange(left, right) + 0.5) / wide_screen
+        y = 1 - (np.arange(top, bottom) + 0.5) / tall_screen
         material = self.data["materials"][shader["material"]]
         light = rasterizer.starfield_light(
             {slot: self.textures.get(name) for slot, name in material["textures"].items()},
@@ -192,4 +199,6 @@ def find_card(stem: str) -> Card | None:
     """A cutscene's _Boy and _Girl videos share one card."""
     shared = stem.removesuffix("_Boy").removesuffix("_Girl")
     path = data_folder() / f"{shared}.json"
-    return Card(orjson.loads(path.read_bytes())) if path.exists() else None
+    if not path.exists():
+        return None
+    return Card(orjson.loads(path.read_bytes()))

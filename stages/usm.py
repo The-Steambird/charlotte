@@ -205,17 +205,18 @@ class USM:
         mask2 = np.frombuffer(self.video_mask2, dtype=np.uint64)
         buf = np.frombuffer(data, dtype=np.uint8)
         rows = (len(data) - CIPHER_START) // BLOCK
+        tail = CIPHER_START + rows * BLOCK
 
-        body = buf[CIPHER_START : CIPHER_START + rows * BLOCK].reshape(rows, BLOCK).view(np.uint64)
+        body = buf[CIPHER_START:tail].reshape(rows, BLOCK).view(np.uint64)
         running = np.bitwise_xor.accumulate(body, axis=0)
         running[0::2] ^= mask2
         body[:] = running
 
         # A partial last block takes the next mask in the chain, which is the last full block's
         # plaintext ^ video_mask2.
-        tail = CIPHER_START + rows * BLOCK
         if tail < len(data):
-            buf[tail:] ^= (running[-1] ^ mask2).view(np.uint8)[: len(data) - tail]
+            tail_mask = (running[-1] ^ mask2).view(np.uint8)
+            buf[tail:] ^= tail_mask[: len(data) - tail]
 
         # The head goes last because its mask is built from the decrypted body blocks after it.
         head = buf[MASK_START:CIPHER_START].reshape(-1, BLOCK).view(np.uint64)

@@ -61,10 +61,11 @@ def test_encode_tail_puts_codec_args_between_maps_and_metadata(tmp_path):
     output = tmp_path / "Cs_Test.mkv.part"
     args = mux_args(output, ["-c:v", "libx265", "-c:a", "copy"], audio, subs, **TRACKS)
 
+    codec = args.index("-c:v")
+    last_input = max(index for index, arg in enumerate(args) if arg == "-i")
     assert args[0] == "-i"
-    assert args.index("-c:v") > max(i for i, flag in enumerate(args) if flag == "-i")
-    assert args.index("-c:v") > args.index("-map")
-    assert args.index("-c:v") < args.index("-metadata:s:a:0")
+    assert last_input < codec
+    assert args.index("-map") < codec < args.index("-metadata:s:a:0")
     assert args[-3:] == ["-f", "matroska", str(output)]
 
 

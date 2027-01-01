@@ -103,6 +103,15 @@ def test_pipe_is_only_for_a_gui_capture(monkeypatch, flags):
     assert runner.invoke(main.app, [*flags, "--pipe", "charlotte-x"]).exit_code == 1
 
 
+def stub_capture(monkeypatch, run):
+    def fake_capture(data, reporter, legacy):
+        return types.SimpleNamespace(run=run)
+
+    monkeypatch.setattr(main, "is_admin", lambda: True)
+    monkeypatch.setattr(main, "Keys", lambda reporter: types.SimpleNamespace(data={}))
+    monkeypatch.setattr(main, "KeyCapture", fake_capture)
+
+
 def test_the_guis_capture_command_reaches_the_pipe_and_the_language(monkeypatch):
     """CaptureClient in MonsieurVerite starts the engine with exactly these arguments, and a
     renamed flag here would fail every capture the GUI starts."""
@@ -113,11 +122,7 @@ def test_the_guis_capture_command_reaches_the_pipe_and_the_language(monkeypatch)
         return FakeReporter()
 
     monkeypatch.setattr(main, "open_pipe", open_pipe)
-    monkeypatch.setattr(main, "is_admin", lambda: True)
-    monkeypatch.setattr(main, "Keys", lambda reporter: types.SimpleNamespace(data={}))
-    monkeypatch.setattr(
-        main, "KeyCapture", lambda data, reporter, legacy: types.SimpleNamespace(run=lambda: None)
-    )
+    stub_capture(monkeypatch, run=lambda: None)
     monkeypatch.setenv("CHARLOTTE_LANG", "en-US")
 
     args = ["--capture", "--json", "--pipe", "charlotte-capture-1", "--lang", "ja-JP"]
@@ -154,11 +159,7 @@ def test_a_failed_capture_reaches_the_gui_as_an_error_event(monkeypatch, error, 
     def run():
         raise error
 
-    monkeypatch.setattr(main, "is_admin", lambda: True)
-    monkeypatch.setattr(main, "Keys", lambda reporter: types.SimpleNamespace(data={}))
-    monkeypatch.setattr(
-        main, "KeyCapture", lambda data, reporter, legacy: types.SimpleNamespace(run=run)
-    )
+    stub_capture(monkeypatch, run)
 
     result = runner.invoke(main.app, ["--capture", "--json"])
 

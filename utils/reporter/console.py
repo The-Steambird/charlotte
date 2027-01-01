@@ -41,8 +41,8 @@ class SpeedColumn(ProgressColumn):
 
     def render(self, task):
         speed = task.finished_speed or task.speed
-        text = f"{speed:.1f} {self.unit}/s" if speed else f"-- {self.unit}/s"
-        return Text(text, style="progress.data.speed")
+        number = f"{speed:.1f}" if speed else "--"
+        return Text(f"{number} {self.unit}/s", style="progress.data.speed")
 
 
 def key_pressed_within(seconds: float) -> bool:

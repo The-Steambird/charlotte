@@ -66,9 +66,9 @@ def process_audio(
 def process_subtitles(stem: str, folder: Path) -> list[Path]:
     subtitle_files = []
     for lang in SUBTITLES_LANGUAGES:
-        sub_path = local_subtitle_path(stem, lang)
-        if sub_path is not None:
-            subtitle_files.append((sub_path, lang))
+        sub_file = local_subtitle_path(stem, lang)
+        if sub_file is not None:
+            subtitle_files.append((sub_file, lang))
 
     log.info(translate("FOUND_SUBTITLES", count=len(subtitle_files)))
 
@@ -107,8 +107,14 @@ def card_job(stem: str, opts: Options, folder: Path) -> CardJob | None:
         log.warning(translate("EFFECT_CARD_NO_FONT", stem=stem, font=font_file))
         return None
     log.info(translate("EFFECT_CARD_DRAWING", stem=stem))
-    frames = range(card.first, card.first + len(card.frames))
-    return CardJob(stem, language, fonts[font_file].parent, folder, card.sound, frames)
+    return CardJob(
+        stem=stem,
+        language=language,
+        fonts=fonts[font_file].parent,
+        scripts=folder,
+        sound=card.sound,
+        frames=range(card.first, card.first + len(card.frames)),
+    )
 
 
 def encode_video(
@@ -195,7 +201,8 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
     reporter.checkpoint()
 
     output_path = opts.output / stem
-    final_mkv = (opts.output if opts.flat else output_path) / f"{stem}.mkv"
+    mkv_folder = opts.output if opts.flat else output_path
+    final_mkv = mkv_folder / f"{stem}.mkv"
     if opts.skip_existing and final_mkv.exists():
         log.info(translate("SKIP_EXISTING_OUTPUT", name=usm_file.name))
         reporter.event("job_skipped", file=usm_file.name, reason="exists")
@@ -248,9 +255,9 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
             if card and spliced is None:
                 log.warning(translate("ENCODE_FALLBACK", stem=stem))
                 status = "encode_failed"
-            if sound and spliced is None:
-                # The lossless copy has no card, and its dubs should not play the card's sound.
-                convert_audio(sound=None)
+                if sound:
+                    # The lossless copy has no card, and its dubs should not play the card's sound.
+                    convert_audio(sound=None)
             mux(
                 spliced or video,
                 partial_mkv,

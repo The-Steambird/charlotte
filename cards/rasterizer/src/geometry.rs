@@ -192,13 +192,14 @@ impl Mesh {
                     }
                     let pixel = (row - area.top) * area.width() + column - area.left;
                     let free = layers.iter().position(|layer| !layer.covered[pixel]);
-                    let depth = free.unwrap_or_else(|| {
+                    let depth = free.unwrap_or(layers.len());
+                    if depth == layers.len() {
                         layers.push(Layer::empty(area));
-                        layers.len() - 1
-                    });
+                    }
+                    let layer = &mut layers[depth];
                     let (first, second) = triangle.corner_map.at(x, y);
-                    layers[depth].covered[pixel] = true;
-                    layers[depth].reads[pixel] = std::array::from_fn(|index| {
+                    layer.covered[pixel] = true;
+                    layer.reads[pixel] = std::array::from_fn(|index| {
                         let start = origin[index];
                         let value =
                             start + first * (across[index] - start) + second * (up[index] - start);
@@ -239,21 +240,23 @@ impl Shape {
                 left: 0,
                 right: width,
             };
-            self.area_layers(strip).into_iter().for_each(&mut blend);
+            for layer in self.area_layers(strip) {
+                blend(layer);
+            }
         }
     }
 
     fn area_layers(&self, within: Area) -> Vec<Layer> {
+        let points = match &self.kind {
+            Kind::Quad(quad) => &quad.outline,
+            Kind::Mesh(mesh) => &mesh.points,
+        };
+        let Some(area) = within.spanned(points) else {
+            return Vec::new();
+        };
         match &self.kind {
-            Kind::Quad(quad) => within
-                .spanned(&quad.outline)
-                .map(|area| quad.layer(area))
-                .into_iter()
-                .collect(),
-            Kind::Mesh(mesh) => within
-                .spanned(&mesh.points)
-                .map(|area| mesh.layers(area))
-                .unwrap_or_default(),
+            Kind::Quad(quad) => vec![quad.layer(area)],
+            Kind::Mesh(mesh) => mesh.layers(area),
         }
     }
 }
@@ -331,14 +334,14 @@ impl Shape {
         height: usize,
         width: usize,
     ) -> PyResult<Vec<LayerArrays<'py>>> {
-        self.area_layers(Area {
+        let frame = Area {
             top: 0,
             bottom: height,
             left: 0,
             right: width,
-        })
-        .into_iter()
-        .map(|layer| {
+        };
+        let mut arrays = Vec::new();
+        for layer in self.area_layers(frame) {
             let Area {
                 top,
                 bottom,
@@ -347,18 +350,14 @@ impl Shape {
             } = layer.area;
             let values = |index: usize| {
                 let pixels = layer.reads.iter().zip(&layer.covered);
-                PyArray1::from_iter(
-                    py,
-                    pixels
-                        .filter(|(_, covered)| **covered)
-                        .map(|(reads, _)| reads[index]),
-                )
+                let covered = pixels.filter(|&(_, &covered)| covered);
+                PyArray1::from_iter(py, covered.map(|(reads, _)| reads[index]))
             };
             let (u, v, alpha) = (values(0), values(1), values(2));
             let mask =
                 PyArray1::from_vec(py, layer.covered).reshape([bottom - top, right - left])?;
-            Ok(((top, bottom, left, right), mask, u, v, alpha))
-        })
-        .collect()
+            arrays.push(((top, bottom, left, right), mask, u, v, alpha));
+        }
+        Ok(arrays)
     }
 }

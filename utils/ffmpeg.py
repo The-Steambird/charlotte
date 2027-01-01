@@ -28,10 +28,11 @@ def filter_escape(value: str) -> str:
 
 def run_ffmpeg(args: list[str], error: str, input: bytes | None = None) -> None:
     cmd = [str(ffmpeg_path()), "-y", "-v", "error", "-nostdin", *args]
+    stdin = None if input is None else subprocess.PIPE
     try:
         process = subprocess.Popen(
             cmd,
-            stdin=None if input is None else subprocess.PIPE,
+            stdin=stdin,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )

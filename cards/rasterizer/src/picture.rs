@@ -173,8 +173,9 @@ impl Picture<'_> {
         // `Shape::each_layer` never hands over more than one row of the picture.
         let row = area.top / fine;
         let left = area.left / fine;
+        let right = area.right.div_ceil(fine);
         let line = &mut self.pixels[row * self.width + left..];
-        let mut pooled = vec![[0.0f32; 4]; area.right.div_ceil(fine) - left];
+        let mut pooled = vec![[0.0f32; 4]; right - left];
         let mut pixels = Vec::with_capacity(area.width());
         let mut covers = Vec::with_capacity(area.width());
         let mut drawn = Vec::with_capacity(area.width());

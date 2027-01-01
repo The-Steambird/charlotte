@@ -60,13 +60,15 @@ def mux_args(
     args.extend(codec_args)
 
     for i, (_, lang) in enumerate(audio):
+        disposition = "default" if i == 0 else "0"
         args.extend([f"-metadata:s:a:{i}", f"language={lang}"])
-        args.extend([f"-disposition:a:{i}", "default" if i == 0 else "0"])
+        args.extend([f"-disposition:a:{i}", disposition])
 
     for i, (_, code) in enumerate(subtitles):
         tag, _ = SUBTITLES_LANGUAGES[code]
+        disposition = "default" if code == default_subtitle else "0"
         args.extend([f"-metadata:s:s:{i}", f"language={tag}"])
-        args.extend([f"-disposition:s:{i}", "default" if code == default_subtitle else "0"])
+        args.extend([f"-disposition:s:{i}", disposition])
 
     attached = fonts if subtitles else []
     for i, font in enumerate(attached):

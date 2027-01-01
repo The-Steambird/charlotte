@@ -55,9 +55,10 @@ def sync_marker() -> Path:
 
 def stored_commit() -> str:
     try:
-        return orjson.loads(sync_marker().read_text()).get("commit", "")
+        marker = orjson.loads(sync_marker().read_text())
     except OSError, ValueError:
         return ""
+    return marker.get("commit", "")
 
 
 def write_commit(commit: str) -> None:
@@ -79,7 +80,8 @@ def blob_sha(path: Path) -> str | None:
         data = path.read_bytes()
     except OSError:
         return None
-    return hashlib.sha1(b"blob %d\x00" % len(data) + data).hexdigest()
+    header = b"blob %d\x00" % len(data)
+    return hashlib.sha1(header + data).hexdigest()
 
 
 def fetch(http: urllib3.PoolManager, url: str, timeout: float = 10.0) -> bytes:

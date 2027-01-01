@@ -26,16 +26,6 @@ from stages.usm import BLOCK, CIPHER_START, MASK_START, MIN_MASKED, USM, is_mask
 
 KEY = 0x77665544332211
 
-# The value each stage feeds its expansion, read back out of a known-good mask.
-SEEDS = {
-    expand_1_2: lambda m: (m[0x01] << 8) | m[0x02],
-    expand_0: lambda m: m[0x00],
-    expand_3: lambda m: m[0x03],
-    expand_4: lambda m: m[0x04],
-    expand_5: lambda m: m[0x05],
-    expand_6: lambda m: m[0x06],
-}
-
 
 def random_keys(count: int) -> list[int]:
     rng = random.Random(0)
@@ -83,10 +73,19 @@ def test_pair_schedule_covers_every_adjacent_pair_exactly_once():
 @pytest.mark.parametrize("key", random_keys(12))
 def test_expansions_reproduce_build_mask(key):
     truth = USM.build_mask(key)
+    # The value each stage feeds its expansion, read back out of a known-good mask.
+    seeds = {
+        expand_1_2: (truth[0x01] << 8) | truth[0x02],
+        expand_0: truth[0x00],
+        expand_3: truth[0x03],
+        expand_4: truth[0x04],
+        expand_5: truth[0x05],
+        expand_6: truth[0x06],
+    }
 
     mask = np.zeros((BLOCK, 1), dtype=np.int32)
     for stage in STAGES:
-        stage.expand(mask, np.array([SEEDS[stage.expand](truth)], dtype=np.int32))
+        stage.expand(mask, np.array([seeds[stage.expand]], dtype=np.int32))
 
     assert bytes(mask[:, 0].tolist()) == truth
 

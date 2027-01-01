@@ -132,9 +132,11 @@ def to_video(rgb: vs.VideoNode, target: vs.VideoFormat) -> vs.VideoNode:
 def bake(clip: vs.VideoNode, job: CardJob) -> vs.VideoNode:
     """Draws the card into the clip and keeps the clip's format."""
     card = find_card(job.stem)
-    first, last = card.first, card.first + len(card.frames)
+    first = card.first
+    count = len(card.frames)
+    last = first + count
     size = (clip.height, clip.width)
-    burns = Burns(job, card.script(job.language), first, last - first, size)
+    burns = Burns(job, card.script(job.language), first, count, size)
     rgb = vs.core.resize.Bicubic(
         clip[first:last], format=vs.RGBS, matrix_in_s="170m", range_in_s="limited"
     )

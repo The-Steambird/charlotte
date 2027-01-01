@@ -130,7 +130,7 @@ def parse_ffmpeg_stderr(process: subprocess.Popen, task, reporter: Reporter) -> 
     }
     level_tag = re.compile(r"\[(panic|fatal|error|warning|info|verbose|debug|trace)]")
 
-    for raw in iter(process.stderr.readline, b""):
+    for raw in process.stderr:
         line = raw.decode("utf-8", errors="replace").strip()
         if not line:
             continue

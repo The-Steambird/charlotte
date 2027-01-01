@@ -45,7 +45,12 @@ def write_subtitle(stem, lang, text=SRT):
 def make_keys(reporter, monkeypatch, data, upstream=None):
     """A real Keys over `data` on disk, reaching a fake upstream that serves `upstream`."""
     (resources.keys.app_root() / "keys.json").write_bytes(orjson.dumps(data))
-    fetch = (lambda: orjson.dumps(upstream)) if upstream is not None else forbid_call
+
+    def fetch():
+        if upstream is None:
+            forbid_call()
+        return orjson.dumps(upstream)
+
     monkeypatch.setattr(resources.keys, "fetch_upstream_keys", fetch)
     return Keys(reporter)
 
@@ -85,10 +90,9 @@ def make_options(tmp_path, **overrides) -> Options:
 
 
 def make_run(tmp_path, chunks=None, **overrides):
-    usm_file = tmp_path / "Cs_Test.usm"
-    usm_file.write_bytes(
-        chunks or video_header() + chunk(b"@SFV", b"video") + chunk(b"@SFA", b"audio")
-    )
+    if chunks is None:
+        chunks = video_header() + chunk(b"@SFV", b"video") + chunk(b"@SFA", b"audio")
+    usm_file = write_usm(tmp_path, "Cs_Test", chunks)
     keys = SimpleNamespace(decryption_key=lambda stem: DecryptionKey(0))
     return usm_file, make_options(tmp_path, **overrides), keys
 

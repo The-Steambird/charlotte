@@ -133,11 +133,15 @@ class KeyCapture:
         self.last_key = time.monotonic()
 
     def report_key(self, key: FoundKey, quest_id: str | None, known: bool, videos: list):
-        old_scheme = key.aes_key is None
+        video_key = audio_key = None
+        if key.aes_key is None:
+            video_key = key.number
+        else:
+            audio_key = key.number
         self.reporter.event(
             "capture_key",
-            video_key=key.number if old_scheme else None,
-            audio_key=None if old_scheme else key.number,
+            video_key=video_key,
+            audio_key=audio_key,
             aes_key=key.aes_key,
             parent_quest_id=quest_id,
             known=known,
@@ -148,7 +152,8 @@ class KeyCapture:
         """A stop partway through still reports every key, with the files found up to then."""
         if not self.pending:
             return
-        pending, self.pending = self.pending, {}
+        pending = self.pending
+        self.pending = {}
         aes_keys = {number: key.aes_key for number, (key, _) in pending.items()}
         videos = {number: [] for number in pending}
         matched = set()

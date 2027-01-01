@@ -30,6 +30,7 @@ AES = b"f9e9e1c5cf3a68deffa0a4d3df665836"
 AUDIO = b"5281416956962385"
 VIDEO_KEY = b"9602627639787478"
 CLIENT_PORT, SERVER_PORT = 50000, 22101
+HANDSHAKE = b"\x00\x00\x00\xff" + bytes(16)
 
 
 def varint(value: int) -> bytes:
@@ -255,7 +256,7 @@ def login(reporter, clock_offset_ms: int = 42, session_messages: int = 1):
     hello = game_message(99, b"", protobuf((1, 5)))
 
     sniffer = Sniffer({int.from_bytes(dispatch[:2]): dispatch}, rsa_keys, reporter)
-    sniffer.feed(b"\x00\x00\x00\xff" + bytes(16), CLIENT_PORT, SERVER_PORT, now=0.0)
+    sniffer.feed(HANDSHAKE, CLIENT_PORT, SERVER_PORT, now=0.0)
     packets = [
         (kcp_segment(7, 0, 0, xor(hello, dispatch)), CLIENT_PORT, SERVER_PORT),
         (kcp_segment(7, 0, 0, xor(token_reply, dispatch)), SERVER_PORT, CLIENT_PORT),
@@ -288,7 +289,8 @@ def test_login_yields_a_71_key(reporter):
         (22, AES.upper()),
         (645, AUDIO),
     )
-    notify = xor(game_message(200, b"", protobuf((3, protobuf((5, record))))), session)
+    body = protobuf((3, protobuf((5, record))))
+    notify = xor(game_message(200, b"", body), session)
     half = len(notify) // 2
     for segment in (
         kcp_segment(7, 2, 0, notify[half:]),
@@ -397,7 +399,7 @@ def test_gaps_skipped_before_a_relog_still_count(reporter):
     sniffer, _, _ = logged_in(reporter)
     sniffer.feed(kcp_segment(7, 2, 0, bytes(40)), SERVER_PORT, CLIENT_PORT, now=0.0)
     sniffer.feed(kcp_segment(7, 3, 0, bytes(40)), SERVER_PORT, CLIENT_PORT, now=GAP_SECONDS)
-    sniffer.feed(b"\x00\x00\x00\xff" + bytes(16), CLIENT_PORT, SERVER_PORT, now=GAP_SECONDS)
+    sniffer.feed(HANDSHAKE, CLIENT_PORT, SERVER_PORT, now=GAP_SECONDS)
 
     assert sniffer.skipped == 1
 

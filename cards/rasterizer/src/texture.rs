@@ -88,14 +88,16 @@ impl Image {
         f32: AsPrimitive<F>,
     {
         let half: F = 0.5f32.as_();
-        let (width, height): (F, F) = ((self.width as f32).as_(), (self.height as f32).as_());
+        let width: F = (self.width as f32).as_();
+        let height: F = (self.height as f32).as_();
         let x = self.wraps[0].apply(u) * width - half;
         let y = (F::one() - self.wraps[1].apply(v)) * height - half;
         let (left, right, across) = self.wraps[0].neighbors(x, self.width);
         let (top, bottom, down) = self.wraps[1].neighbors(y, self.height);
-        let (top, bottom) = (top * self.width, bottom * self.width);
+        let upper = top * self.width;
+        let lower = bottom * self.width;
         Spot {
-            corners: [top + left, top + right, bottom + left, bottom + right],
+            corners: [upper + left, upper + right, lower + left, lower + right],
             across,
             down,
         }
@@ -147,7 +149,8 @@ impl Texture {
         if channels != 4 {
             return Err(PyValueError::new_err("a texture has to be RGBA"));
         }
-        let alpha = std::array::from_fn(|byte| byte as f32 / 255.0);
+        let alpha: [f32; 256] = std::array::from_fn(|byte| byte as f32 / 255.0);
+        let color = if linear { alpha } else { alpha.map(decoded) };
         let image = Image {
             pixels: pixels
                 .rows()
@@ -157,7 +160,7 @@ impl Texture {
             width,
             height,
             wraps: [Wrap::from_name(&wraps[0])?, Wrap::from_name(&wraps[1])?],
-            color: if linear { alpha } else { alpha.map(decoded) },
+            color,
             alpha,
         };
         Ok(Self {

@@ -102,21 +102,22 @@ def run_capture(reporter: Reporter, json_output: bool, pause: bool, legacy: bool
 
 
 def open_reporter(json_output: bool, pipe: str | None, capture: bool) -> Reporter:
-    if pipe is None and not json_output:
-        return ConsoleReporter()
-    if pipe is None:
+    if pipe is not None:
+        if not (capture and json_output):
+            die(translate("PIPE_ONLY_WITH_CAPTURE"), ConsoleReporter())
+        try:
+            reporter = open_pipe(pipe)
+        except (ValueError, OSError) as e:
+            die(translate("PIPE_OPEN_FAILED", name=pipe, error=e), ConsoleReporter())
+        log.addHandler(ReporterHandler(reporter, "INFO"))
+        return reporter
+
+    if json_output:
         reporter = JsonReporter()
         log.addHandler(ReporterHandler(reporter, "WARNING"))
         return reporter
 
-    if not (capture and json_output):
-        die(translate("PIPE_ONLY_WITH_CAPTURE"), ConsoleReporter())
-    try:
-        reporter = open_pipe(pipe)
-    except (ValueError, OSError) as e:
-        die(translate("PIPE_OPEN_FAILED", name=pipe, error=e), ConsoleReporter())
-    log.addHandler(ReporterHandler(reporter, "INFO"))
-    return reporter
+    return ConsoleReporter()
 
 
 @app.command()
@@ -292,6 +293,7 @@ def run(
 
     sync_subtitles(reporter)
     fonts = fetch_fonts()
+    upscale_height = int(upscale) if upscale else None
     opts = Options(
         output=output,
         no_cleanup=no_cleanup,
@@ -307,7 +309,7 @@ def run(
         flat=flat,
         hard_sub=hard_sub,
         effect_cards=effect_cards,
-        upscale=int(upscale) if upscale else None,
+        upscale=upscale_height,
     )
 
     failures = process_all(usm_files, opts, keys, reporter)

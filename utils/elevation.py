@@ -15,7 +15,8 @@ def relaunch_as_admin(extra: list[str]) -> bool:
     to hand Python the script as well."""
     args = sys.argv[1:] if getattr(sys, "frozen", False) else sys.argv
     params = subprocess.list2cmdline([*args, *extra])
+    show_normal = 1
     result = ctypes.windll.shell32.ShellExecuteW(
-        None, "runas", sys.executable, params, str(Path.cwd()), 1
+        None, "runas", sys.executable, params, str(Path.cwd()), show_normal
     )
     return result > 32

@@ -109,7 +109,7 @@ def test_zip_asset_picks_the_zip_only():
     assert zip_asset({"assets": assets}) == {"name": "charlotte-1.0.zip"}
 
 
-def bundle(path, **members: bytes):
+def bundle(path, members: dict[str, bytes]):
     with zipfile.ZipFile(path, "w") as archive:
         for name, data in members.items():
             archive.writestr(name, data)
@@ -141,7 +141,7 @@ def test_install_bundle_replaces_every_file_and_keeps_the_old_ones(tmp_path):
         "charlotte/charlotte-gui.exe": b"new gui",
     }
 
-    install_bundle(bundle(tmp_path / "b.zip", **members), tmp_path)
+    install_bundle(bundle(tmp_path / "b.zip", members), tmp_path)
 
     assert (tmp_path / "charlotte-cli.exe").read_bytes() == b"new cli"
     assert (tmp_path / "charlotte-gui.exe").read_bytes() == b"new gui"
@@ -156,10 +156,9 @@ def test_install_bundle_sets_aside_what_the_new_release_dropped_from_bin(tmp_pat
     (plugins / "kept.dll").write_bytes(b"old")
     (plugins / "dropped.dll").write_bytes(b"old")
     (tmp_path / "keys.json").write_bytes(b"the user's")
+    zip_path = bundle(tmp_path / "b.zip", {"charlotte/bin/plugins/kept.dll": b"new"})
 
-    install_bundle(
-        bundle(tmp_path / "b.zip", **{"charlotte/bin/plugins/kept.dll": b"new"}), tmp_path
-    )
+    install_bundle(zip_path, tmp_path)
 
     assert {path.name: path.read_bytes() for path in plugins.iterdir()} == {
         "kept.dll": b"new",
@@ -172,14 +171,13 @@ def test_install_bundle_sets_aside_what_the_new_release_dropped_from_bin(tmp_pat
 def test_install_bundle_replaces_a_library_zip_that_a_metadata_lookup_left_open(tmp_path):
     library = tmp_path / "bin" / "base_library.zip"
     library.parent.mkdir()
-    bundle(library, **{"os.pyc": b""})
+    bundle(library, {"os.pyc": b""})
     list(importlib.metadata.distributions(path=[str(library)]))
     with pytest.raises(PermissionError):
         library.rename(tmp_path / "moved.zip")
+    zip_path = bundle(tmp_path / "b.zip", {"charlotte/bin/base_library.zip": b"new"})
 
-    install_bundle(
-        bundle(tmp_path / "b.zip", **{"charlotte/bin/base_library.zip": b"new"}), tmp_path
-    )
+    install_bundle(zip_path, tmp_path)
 
     assert library.read_bytes() == b"new"
 
@@ -194,7 +192,7 @@ def test_install_bundle_rolls_back_when_a_write_fails(tmp_path):
         "charlotte/new.dll": b"new",
         "charlotte/blocked/x": b"x",
     }
-    zip_path = bundle(tmp_path / "b.zip", **members)
+    zip_path = bundle(tmp_path / "b.zip", members)
 
     with pytest.raises(CharlotteError):
         install_bundle(zip_path, tmp_path)
@@ -211,7 +209,7 @@ def interrupted_install(monkeypatch, tmp_path, error: type[BaseException]) -> Pa
     names = ["charlotte-cli.exe", "bin/pyproject.toml", "bin/python.dll"]
     for name in names:
         (folder / name).write_bytes(b"old")
-    zip_path = bundle(tmp_path / "b.zip", **{f"charlotte/{name}": b"new" for name in names})
+    zip_path = bundle(tmp_path / "b.zip", {f"charlotte/{name}": b"new" for name in names})
 
     def read(archive, name):
         if name == "charlotte/bin/python.dll":
@@ -249,7 +247,7 @@ def test_install_bundle_rejects_a_bad_bundle_before_touching_anything(tmp_path, 
     if members is None:
         zip_path.write_bytes(b"<!doctype html>")
     else:
-        bundle(zip_path, **members)
+        bundle(zip_path, members)
 
     with pytest.raises(CharlotteError):
         install_bundle(zip_path, folder)
@@ -262,7 +260,7 @@ def test_install_bundle_rejects_a_bad_bundle_before_touching_anything(tmp_path, 
 
 def released(tmp_path, monkeypatch, sha256: str | None = None) -> tuple[UpdateInfo, Path]:
     """A release whose download is a real bundle, checked against `sha256` or its real digest."""
-    release_zip = bundle(tmp_path / "release.zip", **{"charlotte/charlotte-cli.exe": b"new"})
+    release_zip = bundle(tmp_path / "release.zip", {"charlotte/charlotte-cli.exe": b"new"})
     zip_bytes = release_zip.read_bytes()
     actual = hashlib.sha256(zip_bytes).hexdigest()
 

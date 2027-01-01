@@ -86,7 +86,8 @@ impl Output {
 
     fn finish(&self, light: [f32; 3], opacity: f32) -> [f32; 4] {
         let [red, green, blue] = light.map(|value| value.min(1.0) * opacity);
-        [red, green, blue, if self.additive { 0.0 } else { opacity }]
+        let alpha = if self.additive { 0.0 } else { opacity };
+        [red, green, blue, alpha]
     }
 }
 
@@ -490,9 +491,10 @@ impl ParticleNoise {
     fn at(&self, pixel: &Pixel) -> f32 {
         let shade = self.texture.at(pixel, 0.0).read(self.channel);
         let noise = self.brightness * (shade + self.offset);
-        self.mask
-            .as_ref()
-            .map_or(noise, |mask| noise * mask.at(pixel, 0.0))
+        match &self.mask {
+            Some(mask) => noise * mask.at(pixel, 0.0),
+            None => noise,
+        }
     }
 }
 
@@ -766,9 +768,8 @@ impl Port for Dissolve4Texs {
             .dissolve
             .at(at.u, at.v, noise)
             .read(self.dissolve_channel);
-        let base = self
-            .base
-            .at(at.u, at.v, noise.filter(|_| self.noise_on_base));
+        let base_noise = if self.noise_on_base { noise } else { None };
+        let base = self.base.at(at.u, at.v, base_noise);
         if let Some(channel) = self.base_alpha {
             dissolved *= base.read(channel);
         }
@@ -895,8 +896,8 @@ impl UvMove2MaskParticle {
     fn new(material: &Material) -> PyResult<Self> {
         let [random_u, random_v] = material.stream::<2>("texcoord1")?;
         let noise = build_if(material.has("_NOISETEXTOGGLE_ON")?, || {
-            let jitter = material.number("_NoiseTex01UVmoveRandomToggle")?;
-            let jitter = [jitter * random_u, jitter * random_v];
+            let toggle = material.number("_NoiseTex01UVmoveRandomToggle")?;
+            let jitter = [toggle * random_u, toggle * random_v];
             Ok(UvMoveNoise {
                 texture: Moved::new(material, "_NoiseTex01", jitter)?,
                 channel: material.switch("_NoiseTex01ChannelToggle")?,
@@ -1093,7 +1094,8 @@ impl Port for UvMoveTwoColorParticle {
     fn pixel(&self, at: &Pixel) -> [f32; 4] {
         let (across, along) = self.tiling.apply(at.u, at.v);
         let spot = self.image.spot(across + self.step[0], along + self.step[1]);
-        let (shown, mut light) = self.picks.pick(&Texel(Some((&self.image, spot))));
+        let texel = Texel(Some((&self.image, spot)));
+        let (shown, mut light) = self.picks.pick(&texel);
         if let Some([dark, bright]) = self.colors {
             // A switch of 0 lerps by the red channel, as 1 does.
             light = lerp(dark, bright, light[0]);
@@ -1277,26 +1279,18 @@ struct UiUvMove {
 
 impl UiUvMove {
     fn new(material: &Material) -> PyResult<Self> {
-        let mask = |texture: &str, scroll: [f64; 2]| {
-            let mask = UvMoveMask {
-                texture: Moved::with_scroll(material, texture, scroll, [0.0; 2])?,
-                channel: material.switch(&format!("{texture}ChannelSwitch"))?,
-                noise: 0.0,
-                scaler: material.single(&format!("{texture}Brightness"))?,
-            };
-            let join = Join::new(material, &format!("{texture}BlendModeToggle"))?;
-            Ok::<_, PyErr>((mask, join))
-        };
         let first_scroll = material.scroll("_MaskTex")?;
-        let second_scroll = material.scroll("_MaskTex2")?;
+        let second_scroll = material
+            .scroll("_MaskTex2")?
+            .map(|step| step.rem_euclid(1.0));
         let alpha = material.alpha("_MainColor")? * material.number("_AlphaBrightness")?;
         Ok(Self {
             base: Moved::new(material, "_BaseTex", [0.0; 2])?,
             picks: Picks::new(material, "Switch")?,
             base_brightness: material.single("_BaseTexAlphaBrightness")?,
             masks: [
-                mask("_MaskTex", first_scroll)?,
-                mask("_MaskTex2", second_scroll.map(|step| step.rem_euclid(1.0)))?,
+                Self::mask(material, "_MaskTex", first_scroll)?,
+                Self::mask(material, "_MaskTex2", second_scroll)?,
             ],
             alpha: alpha as f32,
             color_brightness: material.single("_ColorBrightness")?,
@@ -1305,6 +1299,17 @@ impl UiUvMove {
             scaler: material.single("_ColorScaler")?,
             output: Output::new(material)?,
         })
+    }
+
+    fn mask(material: &Material, texture: &str, scroll: [f64; 2]) -> PyResult<(UvMoveMask, Join)> {
+        let mask = UvMoveMask {
+            texture: Moved::with_scroll(material, texture, scroll, [0.0; 2])?,
+            channel: material.switch(&format!("{texture}ChannelSwitch"))?,
+            noise: 0.0,
+            scaler: material.single(&format!("{texture}Brightness"))?,
+        };
+        let join = Join::new(material, &format!("{texture}BlendModeToggle"))?;
+        Ok((mask, join))
     }
 }
 
@@ -1426,7 +1431,7 @@ impl Port for RandomDistortion {
         } else {
             [at.u, at.v]
         };
-        let [first, second] = self.distortions.each_ref().map(|distortion| {
+        let [first_shift, second_shift] = self.distortions.each_ref().map(|distortion| {
             let (u, v) = distortion.tiling.apply(across, along);
             let spot = self
                 .noise
@@ -1440,14 +1445,11 @@ impl Port for RandomDistortion {
         let [first, second] = self.layers.each_ref().map(|layer| {
             let [step_u, step_v] = layer.scroll;
             // Both layers read both placements of the texture, and the second one drifts backwards.
-            let shade = self.read_base(ahead, step_u + first, step_v + first)
-                * self.read_base(back, second - step_u, second - step_v);
+            let shade = self.read_base(ahead, step_u + first_shift, step_v + first_shift)
+                * self.read_base(back, second_shift - step_u, second_shift - step_v);
             let shade = (shade + layer.offset).abs().max(1e-5);
-            lerp(
-                layer.dark,
-                layer.light,
-                clip(shade.powf(layer.contrast) * layer.strength),
-            )
+            let share = clip(shade.powf(layer.contrast) * layer.strength);
+            lerp(layer.dark, layer.light, share)
         });
         let spot = self.main.spot(at.u, at.v);
         let main = self.main.read_rgb(spot);

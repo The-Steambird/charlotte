@@ -16,7 +16,8 @@ def leave_efficiency_mode(process: Popen | None = None) -> None:
     """Windows puts Charlotte into efficiency mode when it is minimized, causing everything to run
     much slower. This opts out the current process, or `process` when one is given. Each ffmpeg
     needs its own call because a child process does not inherit the setting."""
-    process_power_throttling, execution_speed = 4, 1
+    process_power_throttling = 4
+    execution_speed = 1
     kernel32 = ctypes.WinDLL("kernel32")
     kernel32.GetCurrentProcess.restype = wintypes.HANDLE
     handle = int(process._handle) if process else kernel32.GetCurrentProcess()

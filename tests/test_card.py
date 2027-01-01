@@ -80,10 +80,11 @@ def test_a_quad_in_perspective_reads_the_center_where_its_diagonals_cross():
     the center of pixel (8, 8), where an affine map through its first three corners would read
     (1/3, 2/3)."""
     corners = [[0.5, 0.5], [16.5, 0.5], [4.5, 12.5], [12.5, 12.5]]
-    [((y0, _, x0, _), inside, u, v, _)] = geometry.quad(corners, 1.0).layers(20, 20)
+    [layer] = geometry.quad(corners, 1.0).layers(20, 20)
+    (top, _, left, _), inside, u, v, _ = layer
     read = np.full((*inside.shape, 2), np.nan)
     read[inside] = np.column_stack([u, v])
-    assert read[8 - y0, 8 - x0] == pytest.approx([0.5, 0.5], abs=1e-6)
+    assert read[8 - top, 8 - left] == pytest.approx([0.5, 0.5], abs=1e-6)
 
 
 def test_a_sprite_keeps_its_place_in_a_turned_quad():
@@ -104,11 +105,12 @@ def test_a_mesh_interpolates_its_vertex_alpha_by_points_not_coordinates():
         "alphas": [0.0, 1.0, 0.0],
     }
     shape = geometry.Mesh(mesh).shape([[1, 0, 0], [0, 1, 0]], 1.0)
-    [((y0, _, x0, _), inside, _, _, vertex_alpha)] = shape.layers(20, 20)
+    [layer] = shape.layers(20, 20)
+    (top, _, left, _), inside, _, _, vertex_alpha = layer
     read = np.full(inside.shape, np.nan)
     read[inside] = vertex_alpha
-    assert read[0 - y0, 14 - x0] == pytest.approx(14.5 / 16)
-    assert read[14 - y0, 0 - x0] == pytest.approx(0.5 / 16)
+    assert read[0 - top, 14 - left] == pytest.approx(14.5 / 16)
+    assert read[14 - top, 0 - left] == pytest.approx(0.5 / 16)
 
 
 def test_a_mesh_lies_over_itself_in_layers():
@@ -122,8 +124,9 @@ def test_a_mesh_lies_over_itself_in_layers():
     }
     under, over = geometry.Mesh(mesh).shape([[1, 0, 0], [0, 1, 0]], 1.0).layers(8, 8)
     assert under[1].all()
+    rows, columns = np.indices((8, 8))
     # The third triangle's long edge is neither a top nor a left one and leaves its own pixels out.
-    assert np.array_equal(over[1], np.add.outer(np.arange(8), np.arange(8)) < 3)
+    assert np.array_equal(over[1], rows + columns < 3)
 
 
 def test_the_videos_own_color_survives_the_way_to_rgb_and_back():
@@ -187,10 +190,12 @@ def test_shrink_averages_by_the_area_each_pixel_covers():
     ],
 )
 def test_ring_ports_match_the_prototype(card, material, time, alpha, u, v, expected):
-    draw = {"port": "dissolve_particle", "material": material, "time": time}
+    draw = {"material": material, "time": time, "color": [0.4, 0.7, 1.0]}
     if material.endswith("Aura02"):
         draw |= {"port": "uv_move_2mask_particle", "streams": {"texcoord1": [0.0] * 4}}
-    shader = card.shader(draw | {"color": [0.4, 0.7, 1.0]})
+    else:
+        draw |= {"port": "dissolve_particle"}
+    shader = card.shader(draw)
     light = shader.run(np.array([u], np.float32), np.array([v], np.float32), alpha)
     assert light[0, :3] == pytest.approx(expected, abs=1e-4)
 
@@ -206,8 +211,9 @@ def test_ring_ports_match_the_prototype(card, material, time, alpha, u, v, expec
     ],
 )
 def test_starfield_matches_the_game_program(card, box, expected):
-    shader = next(step["bands"]["starfield"] for step in card.frames[45] if "bands" in step)
-    field = card.starfield(shader | {"clock": 78.05}, (1440, 2560), box)
+    bands = next(step["bands"] for step in card.frames[45] if "bands" in step)
+    shader = bands["starfield"] | {"clock": 78.05}
+    field = card.starfield(shader, (1440, 2560), box)
     assert field[0] == pytest.approx(np.array(expected), abs=2e-4)
 
 
@@ -292,11 +298,13 @@ DIALOG_PINNED = {
 
 # Rhinedottir's pins sit on what no other card draws, a Spine mesh, uv_move_new_particle and
 # scene_one_channel_particle. All three show on this frame.
-RHINEDOTTIR_PINNED = [
-    (796, 486, (214.64, 217.52, 250.57)),
-    (69, 825, (214.88, 213.37, 209.88)),
-    (443, 848, (80.01, 75.72, 69.04)),
-]
+RHINEDOTTIR_PINNED = {
+    60: [
+        (796, 486, (214.64, 217.52, 250.57)),
+        (69, 825, (214.88, 213.37, 209.88)),
+        (443, 848, (80.01, 75.72, 69.04)),
+    ],
+}
 
 # Metatron's pins hold the title's glitch, the burst and the settled card. They sit on the title's
 # black copies and a star, then on the glitter, a shockwave, a ray and the title's flash, and last
@@ -322,7 +330,7 @@ METATRON_PINNED = {
 CARD_PINS = {
     STEM: PINNED,
     RERIR: RERIR_PINNED,
-    RHINEDOTTIR: {60: RHINEDOTTIR_PINNED},
+    RHINEDOTTIR: RHINEDOTTIR_PINNED,
     METATRON: METATRON_PINNED,
     **DIALOG_PINNED,
 }
@@ -341,10 +349,10 @@ TEXT_DIGESTS = {
 }
 
 
-def drawn_over_gray(card, frame):
+def drawn_over(card, frame, level):
     shape = (1080, 1920, 3)
     no_text = (np.zeros(shape, np.float32), np.ones(shape, np.float32))
-    return card.draw(frame, np.full(shape, 0.25, np.float32), no_text) * 255
+    return card.draw(frame, np.full(shape, level, np.float32), no_text)
 
 
 @pytest.fixture(scope="module")
@@ -356,8 +364,9 @@ def pictures(request):
         drawings = {}
         for test in request.session.items:
             if "pictures" in test.fixturenames:
-                stem, frame = test.callspec.params["stem"], test.callspec.params["frame"]
-                drawings[stem, frame] = pool.submit(drawn_over_gray, cards[stem], frame)
+                params = test.callspec.params
+                stem, frame = params["stem"], params["frame"]
+                drawings[stem, frame] = pool.submit(drawn_over, cards[stem], frame, 0.25)
         yield drawings
 
 
@@ -367,7 +376,7 @@ def pictures(request):
 def test_drawn_parts_stay_within_a_level(pictures, stem, frame):
     """Float results differ a little between CPUs. The pixels are therefore pinned within a level
     and not by a digest."""
-    picture = pictures[stem, frame].result()
+    picture = pictures[stem, frame].result() * 255
     for x, y, expected in CARD_PINS[stem][frame]:
         assert picture[y, x] == pytest.approx(expected, abs=1.0)
 
@@ -376,11 +385,8 @@ def test_colors_past_black_or_white_are_drawn_over_as_black_or_white():
     """Limited range video holds such colors, and the card's light would come out too dark or too
     bright over them."""
     card = find_card(DOTTORE)
-    shape = (1080, 1920, 3)
-    no_text = (np.zeros(shape, np.float32), np.ones(shape, np.float32))
     for past, held in ((-0.2, 0.0), (1.3, 1.0)):
-        drawn = card.draw(45, np.full(shape, past, np.float32), no_text)
-        assert np.array_equal(drawn, card.draw(45, np.full(shape, held, np.float32), no_text))
+        assert np.array_equal(drawn_over(card, 45, past), drawn_over(card, 45, held))
 
 
 def test_metatron_title_is_a_picture_in_every_language(metatron):
