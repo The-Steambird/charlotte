@@ -1,7 +1,7 @@
 [project]
 name = "charlotte"
-version = "3.0.2"
-description = "A cutscene encoder tool for a certain popular anime game."
+version = "3.0.3"
+description = "A Genshin Impact cutscene extractor and spiritual successor to GI-cutscenes that decrypts USM to MKV, with a GUI, subtitles, packet capturing for keys, animated name cards, VapourSynth filtering, and 4K upscaling using ArtCNN."
 authors = [{ name = "lunarmint", email = "me@chocomint.dev" }]
 requires-python = ">=3.15"
 readme = "README.md"
@@ -11,7 +11,7 @@ dependencies = [
     "orjson>=3.13.0",
     "pycryptodome>=4.8.1",
     "rasterizer",
-    "typer>=0.35.0",
+    "typer>=0.36.0",
     "uharfbuzz>=0.57.0",
     "urllib3>=2.8.1",
     "vapoursynth>=83",
@@ -22,7 +22,7 @@ dependencies = [
     "vapoursynth-mlrt-ort>=17.1.2",
     "vapoursynth-resize2>=0.5.1",
     "vapoursynth-vszip>=25.0.0",
-    "vapoursynth-zsmooth>=0.20.1",
+    "vapoursynth-zsmooth>=0.20.2",
     "vs-placebo>=2.0.5",
     "vsjetpack>=3.0.0",
 ]
@@ -32,7 +32,7 @@ dev = [
     "deptry>=0.25.1",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
-    "vsview>=0.17.1",
+    "vsview>=0.18.0",
 ]
 build = [
     "pyinstaller>=6.22.3",
