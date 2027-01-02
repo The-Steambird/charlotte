@@ -10,7 +10,7 @@ from cards.bake import CardJob
 from cards.card import CardSound, find_card
 from resources.fonts import game_font
 from resources.keys import DecryptionKey, Keys, find_video_version, video_key_from
-from resources.subtitles import local_subtitle_path
+from resources.subtitles import SubtitleSync, local_subtitle_path
 from stages.ass import ASS
 from stages.crack import Recovery, crack_key
 from stages.encode import encode, encode_args, subtitle_filter
@@ -194,7 +194,9 @@ def cleanup_files(created: list[Path], output_path: Path) -> None:
         output_path.rmdir()
 
 
-def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -> str | None:
+def process_usm(
+    usm_file: Path, opts: Options, subtitle_sync: SubtitleSync, keys: Keys, reporter: Reporter
+) -> str | None:
     """Returns the status for the `result` event, or None if the file was skipped."""
     stem = usm_file.stem
     log.info(translate("PROCESSING", name=usm_file.name))
@@ -244,6 +246,7 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
             codec=opts.audio_codec,
         )
         convert_audio(sound=sound)
+        subtitle_sync.finish()
         subtitle_files = process_subtitles(stem, subs_folder)
         font_subsets = []
         if subtitle_files:
@@ -302,12 +305,18 @@ def process_usm(usm_file: Path, opts: Options, keys: Keys, reporter: Reporter) -
     return status
 
 
-def process_all(usm_files: list[Path], opts: Options, keys: Keys, reporter: Reporter) -> int:
+def process_all(
+    usm_files: list[Path],
+    opts: Options,
+    subtitle_sync: SubtitleSync,
+    keys: Keys,
+    reporter: Reporter,
+) -> int:
     failures = 0
     not_encoded = []
     for usm_file in usm_files:
         try:
-            status = process_usm(usm_file, opts, keys, reporter)
+            status = process_usm(usm_file, opts, subtitle_sync, keys, reporter)
             if status == "encode_failed":
                 not_encoded.append(usm_file.name)
         except Cancelled:

@@ -7,11 +7,11 @@ import pytest
 import resources.subtitles
 
 from resources.subtitles import (
+    SubtitleSync,
     gitlab_commit,
     local_subtitle_path,
     stored_commit,
     subtitle_path,
-    sync_subtitles,
     write_commit,
 )
 from utils.errors import CharlotteError
@@ -94,7 +94,7 @@ def test_sync_writes_files_and_marker(tmp_app_root, reporter, monkeypatch):
         },
     )
 
-    sync_subtitles(reporter)
+    SubtitleSync(reporter).finish()
 
     assert stale.read_bytes() == b"english"
     assert subtitle_path("Cs_A", "JP").read_bytes() == b"japanese"
@@ -106,10 +106,23 @@ def test_sync_skips_when_up_to_date(tmp_app_root, reporter, monkeypatch):
     write_commit("abc123")
     requested = serve(monkeypatch, {GITLAB_COMMITS: b'[{"id": "abc123"}]'})
 
-    sync_subtitles(reporter)
+    SubtitleSync(reporter).finish()
 
     assert len(requested) == 1
     assert requested[0].startswith(GITLAB_COMMITS)
+
+
+def test_failed_sync_is_not_tried_again_for_the_next_file(tmp_app_root, reporter, monkeypatch):
+    """Saves a batch from waiting for a timeout on every file when a firewall blocks the sites."""
+    requested = serve(monkeypatch, {})
+    sync = SubtitleSync(reporter)
+
+    sync.finish()
+    sync.finish()
+
+    assert len(requested) == 2
+    assert requested[0].startswith(GITLAB_COMMITS)
+    assert requested[1].startswith(GITHUB_COMMITS)
 
 
 def test_sync_filters_archive_entries(tmp_app_root, reporter, monkeypatch):
@@ -123,7 +136,7 @@ def test_sync_filters_archive_entries(tmp_app_root, reporter, monkeypatch):
         },
     )
 
-    sync_subtitles(reporter)
+    SubtitleSync(reporter).finish()
 
     assert subtitle_path("Cs_A", "EN").read_bytes() == b"kept"
     assert not (tmp_app_root / "evil.srt").exists()
@@ -133,7 +146,7 @@ def test_sync_filters_archive_entries(tmp_app_root, reporter, monkeypatch):
 
 def test_sync_archive_without_subtitles_keeps_cache(tmp_app_root, reporter, monkeypatch):
     serve_gitlab(monkeypatch, {f"{ARCHIVE_ROOT}/README.md": b"no srt files"})
-    sync_subtitles(reporter)
+    SubtitleSync(reporter).finish()
     assert stored_commit() == ""
 
 
@@ -147,7 +160,7 @@ def test_sync_write_failure_skips_marker(tmp_app_root, reporter, monkeypatch):
     )
     subtitle_path("Cs_B", "EN").mkdir(parents=True)
 
-    sync_subtitles(reporter)
+    SubtitleSync(reporter).finish()
 
     assert stored_commit() == ""  # the next run retries
 
@@ -178,7 +191,7 @@ def test_gitlab_failure_falls_back_to_the_mirror_for_changed_files(
         },
     )
 
-    sync_subtitles(reporter)
+    SubtitleSync(reporter).finish()
 
     downloaded = [url for url in requested if url.startswith(GITHUB_RAW)]
     assert downloaded == [f"{GITHUB_RAW}Subtitle/EN/Cs_B_EN.srt"]
@@ -200,7 +213,7 @@ def test_mirror_path_with_backslashes_cannot_leave_the_cache(tmp_app_root, repor
         },
     )
 
-    sync_subtitles(reporter)
+    SubtitleSync(reporter).finish()
 
     assert not (tmp_app_root / "evil.srt").exists()
     assert subtitle_path("Cs_A", "EN").read_bytes() == b"new"
@@ -219,7 +232,7 @@ def test_cancel_during_a_mirror_download_stops_without_raising(tmp_app_root, rep
     )
     monkeypatch.setattr(reporter, "cancel_requested", lambda: True)
 
-    sync_subtitles(reporter)
+    SubtitleSync(reporter).finish()
 
     assert not subtitle_path("Cs_B", "EN").exists()
     assert stored_commit() == ""
@@ -236,13 +249,13 @@ def test_a_failed_mirror_sync_resumes_where_it_stopped(tmp_app_root, reporter, m
     }
     serve(monkeypatch, responses)
 
-    sync_subtitles(reporter)
+    SubtitleSync(reporter).finish()
 
     assert subtitle_path("Cs_A", "EN").read_bytes() == b"new"
     assert stored_commit() == ""
 
     requested = serve(monkeypatch, responses | {file_b: b"new"})
-    sync_subtitles(reporter)
+    SubtitleSync(reporter).finish()
 
     assert [url for url in requested if url.startswith(GITHUB_RAW)] == [file_b]
     assert stored_commit() == "abc123"

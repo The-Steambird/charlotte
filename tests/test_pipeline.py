@@ -34,6 +34,7 @@ from utils.reporter import JsonReporter
 KEYS_DATA = {"list": [{"version": "5.3", "videoKey": 111, "videos": ["Cs_A"]}]}
 SRT = "1\n00:00:01,000 --> 00:00:02,000\nHi\n"
 AES_KEY = bytes(range(16))
+SYNCED = SimpleNamespace(finish=lambda: None)
 
 
 def write_subtitle(stem, lang, text=SRT):
@@ -229,7 +230,7 @@ def test_stop_mid_demux_cleans_partial_files_unless_nc(tmp_path, error, no_clean
     usm_file, opts, keys = make_run(tmp_path, chunks=past_checkpoint, no_cleanup=no_cleanup)
 
     with pytest.raises(error):
-        process_usm(usm_file, opts, keys, StopDuringDemux(error))
+        process_usm(usm_file, opts, SYNCED, keys, StopDuringDemux(error))
 
     assert (tmp_path / "out" / "Cs_Test" / "Cs_Test_0.hca").exists() is no_cleanup
 
@@ -243,7 +244,7 @@ def test_a_late_skip_for_the_previous_file_does_not_skip_the_next(tmp_path, monk
     usm_file, opts, keys = make_run(tmp_path)
     monkeypatch.setattr(pipeline, "find_keys", lambda *args: None)
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     events = [orjson.loads(line) for line in reporter.out.getvalue().splitlines()]
     assert events[-1] == {"type": "job_skipped", "file": "Cs_Test.usm", "reason": "no_key"}
@@ -260,7 +261,8 @@ def test_missing_key_falls_back_to_cracking(tmp_path, reporter, monkeypatch):
     monkeypatch.setattr(resources.keys, "fetch_upstream_keys", lambda: None)
     usm_file, opts, _ = make_run(tmp_path)
 
-    process_usm(usm_file, opts, Keys(reporter), reporter)  # a real Keys that misses everywhere
+    keys = Keys(reporter)  # a real Keys that misses everywhere
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     assert cracked == [usm_file]
     assert ("job_skipped", {"file": "Cs_Test.usm", "reason": "no_key"}) in reporter.events
@@ -271,7 +273,7 @@ def test_stream_cipher_without_its_keys_is_skipped(tmp_path, reporter):
     usm_file, opts, _ = make_run(tmp_path, chunks=chunks)
     keys = SimpleNamespace(stream_keys=lambda stem: None)
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     assert last_event(reporter, "job_skipped") == {"file": "Cs_Test.usm", "reason": "no_key"}
     assert not (tmp_path / "out" / "Cs_Test").exists()
@@ -300,7 +302,7 @@ def test_stream_cipher_decrypts_with_the_keys_of_its_group(
     monkeypatch.setattr(pipeline, "process_audio", audio)
     keys = SimpleNamespace(stream_keys=lambda stem: DecryptionKey(audio_key, AES_KEY))
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     assert (tmp_path / "out" / "Cs_Test" / "Cs_Test.ivf").read_bytes() == plain
     assert audio_keys == [audio_key]
@@ -309,7 +311,7 @@ def test_stream_cipher_decrypts_with_the_keys_of_its_group(
 def test_run_writes_mkv_and_clears_intermediates(stub_stages, tmp_path, reporter):
     usm_file, opts, keys = make_run(tmp_path)
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     work_dir = tmp_path / "out" / "Cs_Test"
     assert [path.name for path in work_dir.iterdir()] == ["Cs_Test.mkv"]
@@ -321,6 +323,22 @@ def test_run_writes_mkv_and_clears_intermediates(stub_stages, tmp_path, reporter
     }) in reporter.events  # fmt: skip
 
 
+def test_subtitles_are_synced_before_they_are_read(stub_stages, tmp_path, reporter, monkeypatch):
+    steps = []
+
+    def read(stem, folder):
+        steps.append("read")
+        return []
+
+    monkeypatch.setattr(pipeline, "process_subtitles", read)
+    sync = SimpleNamespace(finish=lambda: steps.append("sync"))
+    usm_file, opts, keys = make_run(tmp_path)
+
+    process_usm(usm_file, opts, sync, keys, reporter)
+
+    assert steps == ["sync", "read"]
+
+
 @pytest.mark.parametrize("error", [CharlotteError("Muxing failed"), OSError("disk full")])
 def test_failure_leaves_no_mkv_and_clears_intermediates(stub_stages, tmp_path, reporter, error):
     """A mux that fails partway leaves a truncated file behind. --skip-existing treats an existing
@@ -329,7 +347,7 @@ def test_failure_leaves_no_mkv_and_clears_intermediates(stub_stages, tmp_path, r
     usm_file, opts, keys = make_run(tmp_path)
 
     with pytest.raises(type(error)):
-        process_usm(usm_file, opts, keys, reporter)
+        process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     assert not (tmp_path / "out" / "Cs_Test").exists()
 
@@ -343,7 +361,7 @@ def test_finished_video_survives_when_the_old_one_is_open(stub_stages, tmp_path,
 
     # Windows refuses to replace a file that a player has open.
     with open(old_mkv, "rb"), pytest.raises(CharlotteError, match=r"Cs_Test\.mkv\.part"):
-        process_usm(usm_file, opts, keys, reporter)
+        process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     left = {path.name: path.read_bytes() for path in work_dir.iterdir()}
     assert left == {"Cs_Test.mkv": b"old", "Cs_Test.mkv.part": b"mkv"}
@@ -353,7 +371,7 @@ def test_finished_video_survives_when_the_old_one_is_open(stub_stages, tmp_path,
 def test_no_cleanup_keeps_intermediates(stub_stages, tmp_path, reporter, flat):
     usm_file, opts, keys = make_run(tmp_path, no_cleanup=True, flat=flat)
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     work_dir = tmp_path / "out" / "Cs_Test"
     assert (work_dir / "Cs_Test.ivf").is_file()
@@ -363,7 +381,7 @@ def test_no_cleanup_keeps_intermediates(stub_stages, tmp_path, reporter, flat):
 def test_flat_lifts_the_mkv_and_drops_the_work_dir(stub_stages, tmp_path, reporter):
     usm_file, opts, keys = make_run(tmp_path, flat=True)
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     assert (tmp_path / "out" / "Cs_Test.mkv").is_file()
     assert not (tmp_path / "out" / "Cs_Test").exists()
@@ -382,7 +400,8 @@ def test_skip_existing_stops_before_the_key_lookup(tmp_path, reporter, flat, exi
     existing.parent.mkdir(parents=True, exist_ok=True)
     existing.write_bytes(b"already here")
 
-    process_usm(usm_file, opts, SimpleNamespace(decryption_key=forbid_call), reporter)
+    keys = SimpleNamespace(decryption_key=forbid_call)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     assert ("job_skipped", {"file": "Cs_Test.usm", "reason": "exists"}) in reporter.events
     assert existing.read_bytes() == b"already here"
@@ -391,7 +410,7 @@ def test_skip_existing_stops_before_the_key_lookup(tmp_path, reporter, flat, exi
 def test_hard_sub_burns_the_default_language_with_no_soft_tracks(stub_stages, tmp_path, reporter):
     usm_file, opts, keys = make_run(tmp_path, hard_sub=True, default_subtitle="JP")
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     work_dir = tmp_path / "out" / "Cs_Test"
     ffmpeg_args = stub_stages.encode["ffmpeg_args"]
@@ -408,7 +427,7 @@ def test_hard_sub_burns_the_default_language_with_no_soft_tracks(stub_stages, tm
 def test_hard_sub_with_vapoursynth_encodes_once(stub_stages, tmp_path, reporter):
     usm_file, opts, keys = make_run(tmp_path, hard_sub=True, vapoursynth=True)
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     assert stub_stages.encode["filtered"] is True
     assert "Cs_Test_EN.ass" in flag_value(stub_stages.encode["ffmpeg_args"], "-vf")
@@ -421,7 +440,7 @@ def test_hard_sub_without_the_default_language_skips_the_encode(
     monkeypatch.setattr(pipeline, "encode", forbid_call)
     usm_file, opts, keys = make_run(tmp_path, hard_sub=True, default_subtitle="DE")
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     assert "No DE subtitle" in caplog.text
     assert stub_stages.mux is not None
@@ -430,7 +449,7 @@ def test_hard_sub_without_the_default_language_skips_the_encode(
 def test_upscale_alone_encodes_without_the_filter(stub_stages, tmp_path, reporter):
     usm_file, opts, keys = make_run(tmp_path, upscale=2160)
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     assert stub_stages.encode["upscale"] == 2160
     assert stub_stages.encode["filtered"] is False
@@ -454,7 +473,7 @@ def test_a_card_alone_is_spliced_into_the_lossless_video(
     font = tmp_path / "font" / "zh-cn.ttf"
     usm_file, opts, keys = make_run(tmp_path, effect_cards=True, fonts=[font])
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     subs = tmp_path / "out" / "Cs_Test" / "subs"
     expected = CardJob("Cs_Test", "EN", font.parent, subs, effect_card.sound, range(20, 30))
@@ -469,7 +488,7 @@ def test_effect_cards_and_hard_sub_share_one_encode(stub_stages, effect_card, tm
     font = tmp_path / "font" / "zh-cn.ttf"
     usm_file, opts, keys = make_run(tmp_path, effect_cards=True, hard_sub=True, fonts=[font])
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     assert stub_stages.encode["card"].language == "EN"
     assert stub_stages.encode["filtered"] is True
@@ -487,7 +506,7 @@ def test_effect_card_is_not_drawn_without_its_font(
     monkeypatch.setattr(pipeline, "splice_card", forbid_call)
     usm_file, opts, keys = make_run(tmp_path, effect_cards=True, fonts=[tmp_path / "ja-jp.ttf"])
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     assert "zh-cn.ttf was not found" in caplog.text
     assert stub_stages.sounds == [None]
@@ -503,7 +522,7 @@ def test_failed_card_splice_takes_the_card_sound_out_again(
     font = tmp_path / "font" / "zh-cn.ttf"
     usm_file, opts, keys = make_run(tmp_path, effect_cards=True, fonts=[font])
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     assert stub_stages.sounds == [effect_card.sound, None]
     assert stub_stages.mux["video"].name == "Cs_Test.ivf"
@@ -519,7 +538,7 @@ def test_failed_encode_of_a_card_names_each_fallback(
     font = tmp_path / "font" / "zh-cn.ttf"
     usm_file, opts, keys = make_run(tmp_path, effect_cards=True, vapoursynth=True, fonts=[font])
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     warnings = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
     assert warnings == [
@@ -534,7 +553,7 @@ def test_failed_encode_falls_back_to_soft_subtitles(stub_stages, tmp_path, repor
     stub_stages.ok = False
     usm_file, opts, keys = make_run(tmp_path, hard_sub=True)
 
-    process_usm(usm_file, opts, keys, reporter)
+    process_usm(usm_file, opts, SYNCED, keys, reporter)
 
     work_dir = tmp_path / "out" / "Cs_Test"
     soft_subtitles = [path.name for path in stub_stages.mux["subtitle_files"]]
@@ -549,7 +568,7 @@ def test_batch_names_the_files_whose_encode_failed(stub_stages, tmp_path, report
     stub_stages.ok = False
     usm_file, opts, keys = make_run(tmp_path, vapoursynth=True)
 
-    assert process_all([usm_file], opts, keys, reporter) == 0
+    assert process_all([usm_file], opts, SYNCED, keys, reporter) == 0
 
     assert last_event(reporter, "result")["status"] == "encode_failed"
     summary = [record.getMessage() for record in caplog.records][-2:]

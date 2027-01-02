@@ -180,8 +180,7 @@ def write_subtitles(
     log.info(translate("SUBTITLES_SYNCED", count=count, path=subtitle_dir()))
 
 
-def sync_from_gitlab(http: urllib3.PoolManager, reporter: Reporter) -> None:
-    commit = gitlab_commit(http)
+def sync_from_gitlab(http: urllib3.PoolManager, commit: str, reporter: Reporter) -> None:
     if commit == stored_commit():
         return
 
@@ -211,21 +210,40 @@ def sync_from_github(http: urllib3.PoolManager, reporter: Reporter) -> None:
         write_subtitles(zip(changed, downloads, strict=True), len(changed), commit, reporter)
 
 
-def sync_subtitles(reporter: Reporter) -> None:
+class SubtitleSync:
     """Updates the local cache when the upstream commit for Subtitle/ differs from the one in
-    Subtitle/.sync.json. The GitHub mirror is used when GitLab fails."""
-    http = urllib3.PoolManager(
-        maxsize=PARALLEL_DOWNLOADS,
-        retries=RETRIES,
-        headers={"User-Agent": f"charlotte/{__version__}"},
-    )
-    try:
-        sync_from_gitlab(http, reporter)
-        return
-    except CharlotteError as e:
-        log.warning(translate("SUBTITLE_TRYING_MIRROR", error=e))
+    Subtitle/.sync.json. The GitHub mirror is used when GitLab fails.
 
-    try:
-        sync_from_github(http, reporter)
-    except CharlotteError as e:
-        log.warning(translate("SUBTITLE_SYNC_SKIPPED", error=e))
+    Asks GitLab for its commit on a thread right away so that the first file can start without
+    waiting for the answer. The rest runs in `finish` on the main thread, where progress and cancels
+    are handled."""
+
+    def __init__(self, reporter: Reporter):
+        self.reporter = reporter
+        self.finished = False
+        self.http = urllib3.PoolManager(
+            maxsize=PARALLEL_DOWNLOADS,
+            retries=RETRIES,
+            headers={"User-Agent": f"charlotte/{__version__}"},
+        )
+        executor = ThreadPoolExecutor(max_workers=1)
+        self.commit = executor.submit(gitlab_commit, self.http)
+        executor.shutdown(wait=False)
+
+    def finish(self) -> None:
+        """Brings the cache up to date, which has to happen before a file's subtitles are read. Only
+        the first call in a run does anything."""
+        if self.finished:
+            return
+        self.finished = True
+
+        try:
+            sync_from_gitlab(self.http, self.commit.result(), self.reporter)
+            return
+        except CharlotteError as e:
+            log.warning(translate("SUBTITLE_TRYING_MIRROR", error=e))
+
+        try:
+            sync_from_github(self.http, self.reporter)
+        except CharlotteError as e:
+            log.warning(translate("SUBTITLE_SYNC_SKIPPED", error=e))

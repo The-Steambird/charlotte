@@ -11,7 +11,7 @@ lazy from typer.models import OptionInfo
 from pipeline import Options, crack_all, probe_all, process_all
 from resources.fonts import fetch_fonts
 from resources.keys import Keys
-from resources.subtitles import sync_subtitles
+from resources.subtitles import SubtitleSync
 from stages.encode import DEFAULT_CRF, DEFAULT_PRESET, X265_PRESETS
 from stages.hca import AUDIO_CODECS
 from utils.elevation import is_admin, relaunch_as_admin
@@ -292,7 +292,7 @@ def run(
     except OSError as e:
         die(translate("OUTPUT_FOLDER_FAILED", error=e), reporter)
 
-    sync_subtitles(reporter)
+    subtitle_sync = SubtitleSync(reporter)
     fonts = fetch_fonts()
     upscale_height = int(upscale) if upscale else None
     opts = Options(
@@ -313,7 +313,7 @@ def run(
         upscale=upscale_height,
     )
 
-    failures = process_all(usm_files, opts, keys, reporter)
+    failures = process_all(usm_files, opts, subtitle_sync, keys, reporter)
     if failures:
         log.warning(translate("FILES_FAILED", failed=failures, total=len(usm_files)))
         raise typer.Exit(1)

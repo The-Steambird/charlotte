@@ -35,7 +35,7 @@ def fresh_log_handlers(monkeypatch):
 def pipeline_stub(monkeypatch):
     stub = types.SimpleNamespace(files=[], opts=None, manual_key=None)
 
-    def fake_process(usm_file, opts, keys, reporter):
+    def fake_process(usm_file, opts, subtitle_sync, keys, reporter):
         stub.files.append(usm_file)
         stub.opts = opts
 
@@ -44,7 +44,7 @@ def pipeline_stub(monkeypatch):
 
     monkeypatch.setattr(pipeline, "process_usm", fake_process)
     monkeypatch.setattr(main, "Keys", fake_keys)
-    monkeypatch.setattr(main, "sync_subtitles", lambda reporter: None)
+    monkeypatch.setattr(main, "SubtitleSync", lambda reporter: None)
     monkeypatch.setattr(main, "fetch_fonts", lambda: None)
     return stub
 
@@ -309,7 +309,7 @@ def test_batch_outcome_of_a_stopped_file(
 ):
     seen = []
 
-    def process(usm_file, opts, keys, reporter):
+    def process(usm_file, opts, subtitle_sync, keys, reporter):
         seen.append(usm_file.stem)
         if usm_file.name == "Cs_A.usm":
             raise error
@@ -338,7 +338,7 @@ def test_an_output_folder_that_cannot_be_created_reaches_the_gui(pipeline_stub, 
 
 
 def test_cancel_after_a_failure_still_exits_1(pipeline_stub, monkeypatch, tmp_path):
-    def process(usm_file, opts, keys, reporter):
+    def process(usm_file, opts, subtitle_sync, keys, reporter):
         if usm_file.name == "Cs_A.usm":
             raise CharlotteError("boom")
         raise Cancelled
@@ -364,7 +364,7 @@ def test_probe_shares_one_keys_and_carries_on_past_a_failed_file(monkeypatch, tm
 
     monkeypatch.setattr(pipeline, "probe_usm", probe)
     monkeypatch.setattr(main, "Keys", lambda reporter: keys)
-    monkeypatch.setattr(main, "sync_subtitles", forbid_call)
+    monkeypatch.setattr(main, "SubtitleSync", forbid_call)
     monkeypatch.setattr(pipeline, "process_usm", forbid_call)
 
     files = [make_usm(tmp_path, "Cs_A.usm"), make_usm(tmp_path, "Cs_B.usm")]
