@@ -14,7 +14,7 @@
 # Charlotte
 
 [<img src="https://raw.githubusercontent.com/The-Steambird/charlotte/master/docs/imgs/download.svg"/>](https://github.com/The-Steambird/charlotte/releases/latest)
-> Stable build version: `3.0.2` (Released on: December 30th, 2026).
+> Stable build version: `3.0.3` (Released on: January 2nd, 2027).
 
 Who else would record all these cutscenes but Teyvat's beloved paparazzi?~
 
