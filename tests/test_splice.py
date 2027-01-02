@@ -1,4 +1,6 @@
+import queue
 import subprocess
+import threading
 
 lazy from pathlib import Path
 
@@ -8,7 +10,7 @@ import vapoursynth as vs
 
 from cards.bake import CardJob
 from conftest import require_encoders
-from stages import splice
+from stages import encode, splice
 from stages.splice import Packet, card_section, splice_card
 from utils.ffmpeg import ffmpeg_path
 
@@ -55,17 +57,19 @@ def test_only_the_section_is_replaced(tmp_path, reporter, monkeypatch):
     before = [60 + index // 2 for index in range(180)]
     run_on_grays(before, ["-c:v", "libvpx-vp9", "-crf", "16", "-g", "60", "-f", "ivf", str(video)])
 
-    def encode(source, reporter, ffmpeg_args, *, section=None, **kwargs):
+    def fake_encode(source, reporter, ffmpeg_args, *, section=None, **kwargs):
         """When there is a section, this stores a gray frame for each of its frames as the drawn
         card. The calls without one are the two VP9 passes, which run on those frames."""
         if section:
+            cut.extend(shown_grays(source))
             run_on_grays([200] * len(section), ffmpeg_args)
         else:
             command = [str(ffmpeg_path()), "-y", "-v", "error", "-i", str(source), *ffmpeg_args]
             subprocess.run(command, check=True)
         return True
 
-    monkeypatch.setattr(splice, "encode", encode)
+    cut = []
+    monkeypatch.setattr(splice, "encode", fake_encode)
     card = CardJob("Cs_A", "EN", tmp_path, tmp_path, frames=range(70, 80))
     created = []
 
@@ -73,8 +77,36 @@ def test_only_the_section_is_replaced(tmp_path, reporter, monkeypatch):
 
     original = shown_grays(video)
     assert original == pytest.approx(before, abs=2)
+    assert cut == original[60:120]
     shown = shown_grays(spliced)
     assert shown[:60] == original[:60]
     assert shown[60:120] == pytest.approx([200] * 60, abs=2)
     assert shown[120:] == original[120:]
     assert set(tmp_path.iterdir()) <= {video, *created}
+
+
+def test_worker_draws_by_the_frame_numbers_of_the_whole_video(tmp_path, monkeypatch):
+    """The card ends together with the section here. bake also cuts out the part after the card, and
+    VapourSynth can't cut an empty clip, so the worker adds a blank frame there."""
+    require_encoders("rawvideo")
+    store = ["-c:v", "rawvideo", "-f", "yuv4mpegpipe"]
+    source = tmp_path / "section.y4m"
+    run_on_grays([60] * 20, [*store, str(source)])
+
+    def bake(clip, card):
+        drawn = clip[card.start : card.stop].std.BlankClip(color=[200, 128, 128])
+        return clip[: card.start] + drawn + clip[card.stop :]
+
+    monkeypatch.setattr(encode, "bake", bake)
+    monkeypatch.setattr(encode.signal, "signal", lambda *args: None)
+    messages = queue.Queue()
+    stop = threading.Event()
+    output = tmp_path / "drawn.y4m"
+
+    encode.worker(
+        source, False, None, [*store, str(output)], messages, stop, range(75, 80), range(60, 80)
+    )
+    stop.set()
+
+    assert messages.queue[-1] == ("result", True)
+    assert shown_grays(output) == [60] * 15 + [200] * 5

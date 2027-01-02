@@ -37,6 +37,14 @@ def read_ivf(path: Path) -> tuple[memoryview, list[Packet]]:
     return raw[:IVF_HEADER_SIZE], packets
 
 
+def write_ivf(path: Path, header: memoryview, packets: list[Packet]) -> None:
+    with open(path, "wb") as out:
+        out.write(header)
+        for packet in packets:
+            out.write(PACKET_HEADER.pack(len(packet.data), packet.time))
+            out.write(packet.data)
+
+
 def card_section(packets: list[Packet], card_frames: range) -> range:
     """Returns the range of frames to re-encode for the card. Decoding can only start at a keyframe,
     so the range starts at the last one at or before the card's start. It ends right before the next
@@ -72,17 +80,24 @@ def splice_card(video: Path, card: CardJob, reporter: Reporter, created: list[Pa
     """Returns a copy of the .ivf with the card in it, or None when the encode failed."""
     header, packets = read_ivf(video)
     section = card_section(packets, card.frames)
+    cut_file = video.with_name(f"{video.stem}_cut.ivf")
     pass_log = video.with_name(f"{video.stem}_section")
     drawn_file = video.with_name(f"{video.stem}_section.y4m")
     section_file = video.with_name(f"{video.stem}_section.ivf")
     spliced_file = video.with_name(f"{video.stem}_card.ivf")
     # ffmpeg adds the number of the stream to the log's name.
     log_file = video.with_name(f"{pass_log.name}-0.log")
-    created += [log_file, drawn_file, section_file, spliced_file]
+    created += [cut_file, log_file, drawn_file, section_file, spliced_file]
+
+    # Cuts the section out of the video to save several seconds, because BestSource decodes a whole
+    # file before it returns the first frame.
+    write_ivf(cut_file, header, packets[section.start : section.stop])
 
     # Drawing the card is slow, so the drawn frames are stored for both passes to read.
     store = ["-c:v", "rawvideo", "-f", "yuv4mpegpipe", str(drawn_file)]
-    if not encode(video, reporter, store, filtered=False, upscale=None, card=card, section=section):
+    if not encode(
+        cut_file, reporter, store, filtered=False, upscale=None, card=card, section=section
+    ):
         return None
 
     outputs = (["-f", "null", "-"], ["-f", "ivf", str(section_file)])
@@ -94,11 +109,7 @@ def splice_card(video: Path, card: CardJob, reporter: Reporter, created: list[Pa
     drawn_file.unlink()
 
     _, drawn = read_ivf(section_file)
-    data = [packet.data for packet in packets]
-    data[section.start : section.stop] = [packet.data for packet in drawn]
-    with open(spliced_file, "wb") as out:
-        out.write(header)
-        for old, new in zip(packets, data, strict=True):
-            out.write(PACKET_HEADER.pack(len(new), old.time))
-            out.write(new)
+    for index, packet in zip(section, drawn, strict=True):
+        packets[index] = Packet(packets[index].time, packet.data)
+    write_ivf(spliced_file, header, packets)
     return spliced_file

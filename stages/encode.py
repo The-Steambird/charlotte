@@ -198,6 +198,13 @@ def worker(
 
     try:
         clip = build_clip(source, filtered, upscale, reporter)
+        if section:
+            # The card is drawn by the frame numbers of the whole video, so blank frames in front
+            # give the section's frames the same numbers. The one at the end is for a card that ends
+            # with the section, because bake() can't cut an empty clip. All of them are cut off
+            # again below.
+            blank = clip.std.BlankClip(length=1)
+            clip = blank * section.start + clip + blank
         if card:
             clip = bake(clip, card)
         if section:
@@ -268,9 +275,9 @@ def encode(
     section: range | None = None,
 ) -> bool:
     """Encodes the video and returns whether that worked. `ffmpeg_args` contains everything after
-    the Y4M input, and only the frames of `section` are encoded when it is given. BestSource can
-    keep the .ivf open after the clip is no longer used, so the worker runs in its own process to
-    let the cleanup delete the file."""
+    the Y4M input. When the source is a part cut out of the video, `section` says which of the
+    video's frames it has. BestSource can keep the .ivf open after the clip is no longer used, so
+    the worker runs in its own process to let the cleanup delete the file."""
     queue = multiprocessing.Queue()
     stop = multiprocessing.Event()
     process = multiprocessing.Process(
